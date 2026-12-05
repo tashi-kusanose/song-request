@@ -770,7 +770,7 @@ $('#saveBtn').onclick=async()=>{
     showSaveStatus((accepted?'保存応答あり・反映未確認':'保存結果未確認')+'\n'+String(e.message||'通信エラー')+'\n重複防止のため、再登録せず画面を閉じてリストを再読み込みしてください。');
   }finally{
     songSaving=false;
-    if(verified){$('#saveBtn').disabled=false;$('#deleteBtn').disabled=!id;$('#deleteBtn').style.display=id?'block':'none';}
+    if(verified){$('#saveBtn').disabled=false;$('#deleteBtn').disabled=false;$('#deleteBtn').style.display='block';$('#editTitle').textContent='曲を編集';}
   }
 };
 $('#deleteBtn').onclick=async()=>{
@@ -780,7 +780,7 @@ $('#deleteBtn').onclick=async()=>{
   try{
     const d=await call({action:'delete',id});if(d.ok!==true)throw Error('削除結果を確認できませんでした');
     if(!await load()||songs.some(s=>s.id===id))throw Error('公開リストからの削除を確認できませんでした');
-    close('edit');toast('削除と公開リスト反映を確認しました');
+    songSaving=false;close('edit');toast('削除と公開リスト反映を確認しました');
   }catch(e){showSaveStatus('削除結果・反映未確認\n'+String(e.message||'通信エラー')+'\n画面を閉じて再読み込みしてください。')}
   finally{songSaving=false}
 };
