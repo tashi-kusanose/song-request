@@ -629,12 +629,26 @@ async function call(p,timeout=15000){
   try{r=await fetch(ADMIN,{method:'POST',headers:h,body:JSON.stringify(p),signal:AbortSignal.timeout(timeout)});}catch{throw diagnosticError('network','通信に失敗しました。')}
   if(r.status===401&&p.action!=='login'){token='';sessionStorage.removeItem(TOKKEY);localStorage.removeItem(TOKKEY);clearAllSongs();$('#allSongs').classList.remove('show');adminUI()}
   try{d=await r.json();}catch{throw Object.assign(diagnosticError(r.status===401?'authentication':'response','応答を確認できませんでした。'),{status:r.status});}
+  if(r.status===409&&d?.code==='DUPLICATE_CONFIRMATION_REQUIRED'&&typeof d.duplicate_confirmation==='string'&&Array.isArray(d.duplicates))throw Object.assign(diagnosticError('duplicate','重複候補があります'),{duplicate:d});
   if(!r.ok)throw Object.assign(diagnosticError(r.status===401?'authentication':d.trace_id?'server':'response',p.trace_id?'操作結果を確認できませんでした。':String(d.error||'処理に失敗しました')),{status:r.status});
   return d
 }
-let songSaving=false;
+let songSaving=false,duplicatePending=null;
+function resetDuplicateWarning(){
+  duplicatePending=null;$('#saveBtn').textContent='保存';
+  if($('#saveStatus').dataset.duplicate==='yes'){delete $('#saveStatus').dataset.duplicate;showSaveStatus('');}
+}
+function duplicateFormKey(id,s){return JSON.stringify([id,s.title,s.artist]);}
+function displayDuplicateWarning(d,key){
+  duplicatePending={key,confirmation:d.duplicate_confirmation};
+  const items=d.duplicates.slice(0,10).map(x=>'・'+String(x.title||'')+' / '+String(x.artist||'')+'（'+(x.active===true?'公開':'非公開')+'）');
+  const count=Number(d.duplicate_count)||items.length;
+  $('#saveStatus').dataset.duplicate='yes';
+  showSaveStatus('⚠ 同じ曲名・アーティスト名の登録候補が '+count+' 曲あります。\n'+items.join('\n')+(count>items.length?'\nほか '+(count-items.length)+' 曲':'')+'\nまだ保存されていません。別バージョンなど意図した登録の場合のみ「確認して保存」を押してください。');
+  $('#saveBtn').textContent='確認して保存';
+}
 function showSaveStatus(message){const el=$('#saveStatus');el.textContent=message;el.hidden=!message;}
-function edit(s){if(songSaving)return;showSaveStatus('');$('#saveBtn').disabled=false;$('#deleteBtn').disabled=false;$('#songId').value=s?.id||'';$('#editTitle').textContent=s?'曲を編集':'曲を追加';$('#fTitle').value=s?.title||'';$('#fArtist').value=s?.artist||'';$('#fKana').value=s?.kana_group||'あ';$('#fNote').value=s?.note||'';$('#fOriginal').checked=s?.category==='original';$('#fLimited').checked=!!s?.limited;$('#fRecommend').checked=!!s?.recommend;$('#fPopular').checked=!!s?.popular;$('#fNew').checked=!!s?.is_new;$('#fActive').checked=s?.active!==false;$('#deleteBtn').style.display=s?'block':'none';open('edit')}
+function edit(s){if(songSaving)return;resetDuplicateWarning();showSaveStatus('');$('#saveBtn').disabled=false;$('#deleteBtn').disabled=false;$('#songId').value=s?.id||'';$('#editTitle').textContent=s?'曲を編集':'曲を追加';$('#fTitle').value=s?.title||'';$('#fArtist').value=s?.artist||'';$('#fKana').value=s?.kana_group||'あ';$('#fNote').value=s?.note||'';$('#fOriginal').checked=s?.category==='original';$('#fLimited').checked=!!s?.limited;$('#fRecommend').checked=!!s?.recommend;$('#fPopular').checked=!!s?.popular;$('#fNew').checked=!!s?.is_new;$('#fActive').checked=s?.active!==false;$('#deleteBtn').style.display=s?'block':'none';open('edit')}
 
 $('#search').oninput=e=>{state.q=e.target.value;inlineArtist='';render()};
 $('#filters').onclick=e=>{let b=e.target.closest('[data-f]');if(!b)return;state.f=b.dataset.f;inlineArtist='';if(state.f==='original'){state.k='all';renderArtistIndex()}$$('#filters [data-f]').forEach(x=>x.classList.toggle('active',x===b));render()};
@@ -916,14 +930,21 @@ $$('[data-media-pick]').forEach(b=>b.onclick=()=>$(mediaFileId(b.dataset.mediaPi
 MEDIA_SLOTS.forEach(slot=>$(mediaFileId(slot)).addEventListener('change',e=>uploadMedia(slot,e.target.files?.[0])));
 $$('[data-media-remove]').forEach(b=>b.onclick=()=>deleteMedia(b.dataset.mediaRemove));
 
+for(const id of ['fTitle','fArtist'])$('#'+id).addEventListener('input',()=>{if(!songSaving)resetDuplicateWarning();});
 $('#saveBtn').onclick=async()=>{
   if(songSaving||$('#saveBtn').disabled)return;
   let id=$('#songId').value,s={title:$('#fTitle').value.trim(),artist:$('#fArtist').value.trim(),kana_group:$('#fKana').value,category:$('#fOriginal').checked?'original':'artist',note:$('#fNote').value.trim(),limited:$('#fLimited').checked,recommend:$('#fRecommend').checked,popular:$('#fPopular').checked,is_new:$('#fNew').checked,active:$('#fActive').checked};
   if(!s.title||!s.artist)return toast('曲名とアーティスト名は必須です');
-  songSaving=true;$('#saveBtn').disabled=true;$('#deleteBtn').disabled=true;showSaveStatus('保存中…');
-  let accepted=false,verified=false;const trace=newTrace(),operation=id?'update':'add';
+  const key=duplicateFormKey(id,s),confirmation=duplicatePending?.key===key?duplicatePending.confirmation:null;
+  resetDuplicateWarning();
+  songSaving=true;$('#saveBtn').disabled=true;$('#deleteBtn').disabled=true;showSaveStatus('重複確認・保存中…');
+  const inputs=Array.from($('#edit').querySelectorAll('input:not([type=hidden]),select,textarea'));
+  const previousDisabled=inputs.map(el=>el.disabled);inputs.forEach(el=>el.disabled=true);
+  let accepted=false,verified=false,duplicateWarning=false;const trace=newTrace(),operation=id?'update':'add';
   try{
-    const d=await call(id?{action:'update',id,song:s,trace_id:trace}:{action:'add',song:s,trace_id:trace});
+    const payload=id?{action:'update',id,song:s,trace_id:trace}:{action:'add',song:s,trace_id:trace};
+    if(confirmation)payload.duplicate_confirmation=confirmation;
+    const d=await call(payload);
     const saved=d.song;
     if(d.ok!==true||!saved?.id||!room||saved.streamer_id!==room.id||(id&&saved.id!==id))throw diagnosticError('response','保存結果の曲ID・ルームを確認できませんでした');
     accepted=true;$('#songId').value=saved.id;
@@ -937,10 +958,12 @@ $('#saveBtn').onclick=async()=>{
     showSaveStatus(s.active?'保存・公開リスト反映を確認しました。':'保存・非公開設定を確認しました。');
     toast(s.active?'保存・公開反映を確認しました':'非公開で保存しました');
   }catch(e){
+    if(e.stage==='duplicate'&&e.duplicate&&!accepted){duplicateWarning=true;displayDuplicateWarning(e.duplicate,key);return;}
     const logged=await reportSongError(trace,operation,e);
     showSaveStatus((accepted?'保存応答あり・反映未確認':'保存結果未確認')+'\n'+(ERROR_LABEL[e.stage]||'サーバー処理エラー')+'\nエラーID：'+trace+'\n'+(logged?'診断記録を保存しました。':'診断記録の保存は未確認です。')+'\n重複防止のため、再登録せず画面を閉じてリストを再読み込みしてください。');
   }finally{
-    songSaving=false;
+    songSaving=false;inputs.forEach((el,i)=>el.disabled=previousDisabled[i]);
+    if(duplicateWarning){$('#saveBtn').disabled=false;$('#deleteBtn').disabled=!id;}
     if(verified){$('#saveBtn').disabled=false;$('#deleteBtn').disabled=false;$('#deleteBtn').style.display='block';$('#editTitle').textContent='曲を編集';}
   }
 };
