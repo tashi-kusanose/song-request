@@ -182,7 +182,7 @@ body.has-room-bg{background-image:linear-gradient(rgba(5,5,9,.70),rgba(5,5,9,.78
   <div class="btnrow"><button id="themeCancel" class="btn ghost">キャンセル</button><button id="themeSave" class="btn primary">保存</button></div>
 </div></div>
 
-<div id="edit" class="overlay"><div class="sheet"><h3 id="editTitle">曲を追加</h3><input id="songId" type="hidden"><div class="field"><label>曲名 *</label><input id="fTitle" class="input"></div><div class="field"><label>アーティスト名 *</label><input id="fArtist" class="input"></div><div class="field"><label>50音</label><select id="fKana" class="select"><option>オリジナル</option><option>あ</option><option>い</option><option>う</option><option>え</option><option>お</option><option>か</option><option>き</option><option>く</option><option>け</option><option>こ</option><option>さ</option><option>し</option><option>す</option><option>せ</option><option>そ</option><option>た</option><option>ち</option><option>つ</option><option>て</option><option>と</option><option>な</option><option>に</option><option>ぬ</option><option>ね</option><option>の</option><option>は</option><option>ひ</option><option>ふ</option><option>へ</option><option>ほ</option><option>ま</option><option>み</option><option>む</option><option>め</option><option>も</option><option>や</option><option>ゆ</option><option>よ</option><option>ら</option><option>り</option><option>る</option><option>れ</option><option>ろ</option><option>わ</option><option>その他</option></select></div><div class="field"><label>注記</label><textarea id="fNote" class="textarea"></textarea></div><div class="checks"><label class="check"><input id="fOriginal" type="checkbox">オリジナル</label><label class="check"><input id="fLimited" type="checkbox">▲注記あり</label><label class="check"><input id="fRecommend" type="checkbox">おすすめ</label><label class="check"><input id="fPopular" type="checkbox">よく歌う</label><label class="check"><input id="fNew" type="checkbox">新曲</label><label class="check"><input id="fActive" type="checkbox" checked>公開</label></div><div class="btnrow"><button class="btn ghost" data-close="edit">キャンセル</button><button id="saveBtn" class="btn primary">保存</button></div><button id="deleteBtn" class="btn danger">この曲を削除</button></div></div>
+<div id="edit" class="overlay"><div class="sheet"><h3 id="editTitle">曲を追加</h3><input id="songId" type="hidden"><div class="field"><label>曲名 *</label><input id="fTitle" class="input"></div><div class="field"><label>アーティスト名 *</label><input id="fArtist" class="input"></div><div class="field"><label>50音</label><select id="fKana" class="select"><option>オリジナル</option><option>あ</option><option>い</option><option>う</option><option>え</option><option>お</option><option>か</option><option>き</option><option>く</option><option>け</option><option>こ</option><option>さ</option><option>し</option><option>す</option><option>せ</option><option>そ</option><option>た</option><option>ち</option><option>つ</option><option>て</option><option>と</option><option>な</option><option>に</option><option>ぬ</option><option>ね</option><option>の</option><option>は</option><option>ひ</option><option>ふ</option><option>へ</option><option>ほ</option><option>ま</option><option>み</option><option>む</option><option>め</option><option>も</option><option>や</option><option>ゆ</option><option>よ</option><option>ら</option><option>り</option><option>る</option><option>れ</option><option>ろ</option><option>わ</option><option>その他</option></select></div><div class="field"><label>注記</label><textarea id="fNote" class="textarea"></textarea></div><div class="checks"><label class="check"><input id="fOriginal" type="checkbox">オリジナル</label><label class="check"><input id="fLimited" type="checkbox">▲注記あり</label><label class="check"><input id="fRecommend" type="checkbox">おすすめ</label><label class="check"><input id="fPopular" type="checkbox">よく歌う</label><label class="check"><input id="fNew" type="checkbox">新曲</label><label class="check"><input id="fActive" type="checkbox" checked>公開</label></div><div class="btnrow"><button class="btn ghost" data-close="edit">キャンセル</button><button id="saveBtn" class="btn primary">保存</button></div><div id="saveStatus" class="box" role="status" aria-live="polite" hidden style="margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere"></div><button id="deleteBtn" class="btn danger">この曲を削除</button></div></div>
 <div id="pwchange" class="overlay"><div class="sheet"><h3>管理PW変更</h3><div class="field"><label>新しいPW</label><input id="newPw" class="input" type="password"></div><div class="field"><label>もう一度入力</label><input id="newPw2" class="input" type="password"></div><div class="btnrow"><button class="btn ghost" data-close="pwchange">キャンセル</button><button id="savePw" class="btn primary">変更</button></div></div></div>
 
 <script>
@@ -206,7 +206,7 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');
 function toast(t){$('#toast').textContent=t;$('#toast').classList.add('show');clearTimeout(window._t);window._t=setTimeout(()=>$('#toast').classList.remove('show'),1800)}
 function open(id){$('#'+id).classList.add('show')}
-function close(id){$('#'+id).classList.remove('show')}
+function close(id){if(id==='edit'&&songSaving)return;$('#'+id).classList.remove('show')}
 
 const MEDIA_SLOTS=['profile','logo','header','background'];
 function normalizeMedia(m){return {profile:m?.profile||null,logo:m?.logo||null,header:m?.header||null,background:m?.background||null}}
@@ -322,17 +322,30 @@ function openHeaderTextEditor(){
   $('#hCountLabel').value=room?.count_label??'songs';
   close('admin');open('headertext');
 }
+async function fetchPublicSongs(streamerId){
+  const result=[];
+  for(let offset=0;;offset+=200){
+    const query=new URLSearchParams({select:'*',streamer_id:'eq.'+streamerId,active:'eq.true',order:'sort_order.asc,created_at.asc,id.asc',limit:'200',offset:String(offset)});
+    const r=await fetch(URL+'/rest/v1/song_request_songs?'+query,{headers:{apikey:KEY},cache:'no-store'});
+    if(!r.ok)throw Error('歌リスト取得エラー (HTTP '+r.status+')');
+    const page=await r.json();if(!Array.isArray(page))throw Error('歌リストの応答形式が不正です');
+    result.push(...page);
+    if(page.length<200)return result;
+  }
+}
 async function load(){
   try{
     let r=await fetch(URL+'/rest/v1/song_request_streamers?slug=eq.'+encodeURIComponent(SLUG)+'&active=eq.true&select=id,display_name,page_title,hero_message,eyebrow_text,count_label,theme,media,request_accepting',{headers:{apikey:KEY}});
-    let a=await r.json();room=a[0];if(!room)throw Error('ROOM');
+    if(!r.ok)throw Error('ルーム取得エラー (HTTP '+r.status+')');let a=await r.json();if(!Array.isArray(a)||!a[0])throw Error('ROOM');room=a[0];
     room.theme=normalizeTheme(room.theme);room.media=normalizeMedia(room.media);applyTheme(room.theme);applyMedia(room.media);
     applyHeaderTexts();setRequestAcceptingUI(room.request_accepting!==false);
     $('#adminTitle').textContent=(room.display_name||'このルーム')+' 管理モード';
-    r=await fetch(URL+'/rest/v1/song_request_songs?select=*&streamer_id=eq.'+room.id+'&active=eq.true&order=sort_order.asc,created_at.asc',{headers:{apikey:KEY}});
-    songs=await r.json();renderArtistIndex();render()
+    const fresh=await fetchPublicSongs(room.id);
+    songs=fresh;renderArtistIndex();render();return true;
   }catch(e){
-    $('#total').textContent='0';$('#streamer').textContent='このルームは利用できません';$('#list').innerHTML='<div class="empty">歌リストが見つかりません<br>URLをご確認ください。</div>';$('#secret').style.display='none'
+    if(!room){$('#total').textContent='—';$('#streamer').textContent='ルーム情報を取得できません';$('#list').innerHTML='<div class="empty">ルーム情報を取得できませんでした。<br>URL・通信状況を確認し、再読み込みしてください。</div>'}
+    else if(!songs.length){$('#total').textContent='—';$('#list').innerHTML='<div class="empty">歌リストを取得できませんでした。<br>再読み込みしてください。</div>'}
+    toast('読み込みに失敗しました。再読み込みしてください');return false;
   }
 }
 function km(g,k){
@@ -579,7 +592,9 @@ async function call(p){
   let r=await fetch(ADMIN,{method:'POST',headers:h,body:JSON.stringify(p)}),d=await r.json();
   if(!r.ok){if(r.status===401&&p.action!=='login'){token='';sessionStorage.removeItem(TOKKEY);localStorage.removeItem(TOKKEY);adminUI()}throw Error(d.error||'処理に失敗しました')}return d
 }
-function edit(s){$('#songId').value=s?.id||'';$('#editTitle').textContent=s?'曲を編集':'曲を追加';$('#fTitle').value=s?.title||'';$('#fArtist').value=s?.artist||'';$('#fKana').value=s?.kana_group||'あ';$('#fNote').value=s?.note||'';$('#fOriginal').checked=s?.category==='original';$('#fLimited').checked=!!s?.limited;$('#fRecommend').checked=!!s?.recommend;$('#fPopular').checked=!!s?.popular;$('#fNew').checked=!!s?.is_new;$('#fActive').checked=s?.active!==false;$('#deleteBtn').style.display=s?'block':'none';open('edit')}
+let songSaving=false;
+function showSaveStatus(message){const el=$('#saveStatus');el.textContent=message;el.hidden=!message;}
+function edit(s){if(songSaving)return;showSaveStatus('');$('#saveBtn').disabled=false;$('#deleteBtn').disabled=false;$('#songId').value=s?.id||'';$('#editTitle').textContent=s?'曲を編集':'曲を追加';$('#fTitle').value=s?.title||'';$('#fArtist').value=s?.artist||'';$('#fKana').value=s?.kana_group||'あ';$('#fNote').value=s?.note||'';$('#fOriginal').checked=s?.category==='original';$('#fLimited').checked=!!s?.limited;$('#fRecommend').checked=!!s?.recommend;$('#fPopular').checked=!!s?.popular;$('#fNew').checked=!!s?.is_new;$('#fActive').checked=s?.active!==false;$('#deleteBtn').style.display=s?'block':'none';open('edit')}
 
 $('#search').oninput=e=>{state.q=e.target.value;inlineArtist='';render()};
 $('#filters').onclick=e=>{let b=e.target.closest('[data-f]');if(!b)return;state.f=b.dataset.f;inlineArtist='';if(state.f==='original'){state.k='all';renderArtistIndex()}$$('#filters [data-f]').forEach(x=>x.classList.toggle('active',x===b));render()};
@@ -671,7 +686,7 @@ $('#sendRequestBtn').onclick=async()=>{
 };
 $('#copyBtn').onclick=async()=>{await navigator.clipboard.writeText($('#copyText').textContent).catch(()=>{});close('request');toast('コピーしました')};
 $$('[data-close]').forEach(b=>b.onclick=()=>close(b.dataset.close));
-$$('.overlay').forEach(o=>o.onclick=e=>{if(e.target===o&&o.id!=='theme'&&o.id!=='artistPopup')o.classList.remove('show')});
+$$('.overlay').forEach(o=>o.onclick=e=>{if(e.target===o&&o.id!=='theme'&&o.id!=='artistPopup'&&!(o.id==='edit'&&songSaving))o.classList.remove('show')});
 $$('[data-nav]').forEach(b=>b.onclick=()=>{state.f=b.dataset.nav;inlineArtist='';$$('.nav button').forEach(x=>x.classList.remove('active'));b.classList.add('active');render();scrollTo(0,0)});
 $('#navSearch').onclick=()=>{$('#search').focus();scrollTo(0,0)};$('#secret').onclick=()=>{adminUI();open('admin');if(token)checkRequestAccepting()};
 
@@ -733,11 +748,42 @@ MEDIA_SLOTS.forEach(slot=>$(mediaFileId(slot)).addEventListener('change',e=>uplo
 $$('[data-media-remove]').forEach(b=>b.onclick=()=>deleteMedia(b.dataset.mediaRemove));
 
 $('#saveBtn').onclick=async()=>{
+  if(songSaving||$('#saveBtn').disabled)return;
   let id=$('#songId').value,s={title:$('#fTitle').value.trim(),artist:$('#fArtist').value.trim(),kana_group:$('#fKana').value,category:$('#fOriginal').checked?'original':'artist',note:$('#fNote').value.trim(),limited:$('#fLimited').checked,recommend:$('#fRecommend').checked,popular:$('#fPopular').checked,is_new:$('#fNew').checked,active:$('#fActive').checked};
   if(!s.title||!s.artist)return toast('曲名とアーティスト名は必須です');
-  try{await call(id?{action:'update',id,song:s}:{action:'add',song:s});close('edit');await load();toast(id?'更新しました':'追加しました')}catch(e){toast(e.message)}
+  songSaving=true;$('#saveBtn').disabled=true;$('#deleteBtn').disabled=true;showSaveStatus('保存中…');
+  let accepted=false,verified=false;
+  try{
+    const d=await call(id?{action:'update',id,song:s}:{action:'add',song:s});
+    const saved=d.song;
+    if(d.ok!==true||!saved?.id||!room||saved.streamer_id!==room.id||(id&&saved.id!==id))throw Error('保存結果の曲ID・ルームを確認できませんでした');
+    accepted=true;$('#songId').value=saved.id;
+    if(Object.keys(s).some(k=>saved[k]!==s[k]))throw Error('保存した内容が入力内容と一致しません');
+    showSaveStatus('保存済み。公開リストを確認中…');
+    if(!await load())throw Error('公開リストの再取得に失敗しました');
+    const found=songs.find(x=>x.id===saved.id);
+    if(s.active?(!found||Object.keys(s).some(k=>found[k]!==s[k])):!!found)throw Error('公開リストと保存内容が一致しません');
+    verified=true;
+    showSaveStatus(s.active?'保存・公開リスト反映を確認しました。':'保存・非公開設定を確認しました。');
+    toast(s.active?'保存・公開反映を確認しました':'非公開で保存しました');
+  }catch(e){
+    showSaveStatus((accepted?'保存応答あり・反映未確認':'保存結果未確認')+'\n'+String(e.message||'通信エラー')+'\n重複防止のため、再登録せず画面を閉じてリストを再読み込みしてください。');
+  }finally{
+    songSaving=false;
+    if(verified){$('#saveBtn').disabled=false;$('#deleteBtn').disabled=!id;$('#deleteBtn').style.display=id?'block':'none';}
+  }
 };
-$('#deleteBtn').onclick=async()=>{let id=$('#songId').value;if(!confirm('この曲を削除しますか？'))return;try{await call({action:'delete',id});close('edit');await load();toast('削除しました')}catch(e){toast(e.message)}};
+$('#deleteBtn').onclick=async()=>{
+  if(songSaving||$('#deleteBtn').disabled)return;
+  let id=$('#songId').value;if(!id||!confirm('この曲を削除しますか？'))return;
+  songSaving=true;$('#deleteBtn').disabled=true;$('#saveBtn').disabled=true;showSaveStatus('削除中…');
+  try{
+    const d=await call({action:'delete',id});if(d.ok!==true)throw Error('削除結果を確認できませんでした');
+    if(!await load()||songs.some(s=>s.id===id))throw Error('公開リストからの削除を確認できませんでした');
+    close('edit');toast('削除と公開リスト反映を確認しました');
+  }catch(e){showSaveStatus('削除結果・反映未確認\n'+String(e.message||'通信エラー')+'\n画面を閉じて再読み込みしてください。')}
+  finally{songSaving=false}
+};
 $('#savePw').onclick=async()=>{let a=$('#newPw').value,b=$('#newPw2').value;if(a.length<6||a!==b)return toast('6文字以上で同じPWを入力してください');try{await call({action:'change_password',new_password:a});close('pwchange');toast('PWを変更しました')}catch(e){toast(e.message)}};
 
 adminUI();load();
