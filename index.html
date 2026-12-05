@@ -851,6 +851,7 @@ $('#allSongPrev').onclick=()=>{allPage=Math.max(0,allPage-1);renderAllSongs()};
 $('#allSongNext').onclick=()=>{allPage++;renderAllSongs()};
 let trashOffset=0,trashSeq=0,trashBusy=false,trashHasMore=false;
 function clearPrivatePanels(){
+ ++historyRequest;++errorRequest;
  for(const id of ['allSongs','songTrash','songHistory','songErrors','edit'])$('#'+id)?.classList.remove('show');
  for(const id of ['songHistoryList','songErrorList'])$('#'+id)?.replaceChildren();
  for(const id of ['fTitle','fArtist','fNote','songId'])if($('#'+id))$('#'+id).value='';
