@@ -80,8 +80,9 @@ button,input,textarea,select{font:inherit}button{cursor:pointer;-webkit-tap-high
 <div id="pwModal" class="overlay"><div class="sheet"><h3>ルームPW再設定</h3><p class="sub" id="pwName"></p><input id="pwId" type="hidden"><div class="field"><label>新しいPW</label><input id="newPw" class="input" type="password"></div><div class="field" style="margin-top:8px"><label>もう一度入力</label><input id="newPw2" class="input" type="password"></div><div class="btnrow"><button class="btn ghost" data-close="pwModal">キャンセル</button><button id="savePw" class="btn primary">変更</button></div></div></div>
 <div id="masterModal" class="overlay"><div class="sheet"><h3>マスターPW変更</h3><div class="field"><label>新しいPW</label><input id="newMaster" class="input" type="password"></div><div class="field" style="margin-top:8px"><label>もう一度入力</label><input id="newMaster2" class="input" type="password"></div><div class="btnrow"><button class="btn ghost" data-close="masterModal">キャンセル</button><button id="saveMaster" class="btn primary">変更</button></div></div></div>
 
+<script src="development-backend.js"></script>
 <script>
-const API='https://esfgrykcvdctnvdqipbj.supabase.co/functions/v1/song-room-manager',TK='song_room_master_token';
+const DEV_CONFIG=window.songListTestBackend(),API=DEV_CONFIG.url+'/functions/v1/song-room-manager',TK='song_room_master_token';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 let token=sessionStorage.getItem(TK)||'',rooms=[],importRows=[],previewData=null,importMode='file';
 
