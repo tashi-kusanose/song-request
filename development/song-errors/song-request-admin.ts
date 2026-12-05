@@ -20,13 +20,13 @@ async function roomBySlug(slug:string){const r=await db(`song_request_streamers?
 async function session(req:Request){const t=req.headers.get('x-admin-token')||'';if(!t)return {ok:false,hash:'',streamer_id:''};const h=await sha(t);const r=await db(`song_request_room_sessions?token_hash=eq.${encodeURIComponent(h)}&select=streamer_id,expires_at`);const a=await r.json();if(!a?.[0])return {ok:false,hash:h,streamer_id:''};if(new Date(a[0].expires_at).getTime()<=Date.now()){await db(`song_request_room_sessions?token_hash=eq.${encodeURIComponent(h)}`,{method:'DELETE'});return {ok:false,hash:h,streamer_id:''}}return {ok:true,hash:h,streamer_id:a[0].streamer_id}}
 function isHex(v:any){return /^#[0-9a-fA-F]{6}$/.test(String(v||''))}
 const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const songOps=['add','update','delete'];
+const songOps=['add','update','delete','restore'];
 function songDuplicateKey(value:unknown){return String(value??'').normalize('NFKC').toLowerCase().replace(/\s+/gu,'');}
 async function findSongDuplicates(roomId:string,title:string,artist:string,excludeId:string){
   const t=songDuplicateKey(title),a=songDuplicateKey(artist);
   const matches:any[]=[];let cursor='',seen=0;
   while(true){
-    const q=new URLSearchParams({streamer_id:'eq.'+roomId,select:'id,title,artist,active',order:'id.asc',limit:'201'});
+    const q=new URLSearchParams({streamer_id:'eq.'+roomId,deleted_at:'is.null',select:'id,title,artist,active',order:'id.asc',limit:'201'});
     if(cursor)q.set('id','gt.'+cursor);
     const r=await db('song_request_songs?'+q,{signal:AbortSignal.timeout(10000)});
     if(!r.ok)throw Error('duplicate lookup failed');
@@ -123,7 +123,7 @@ if(action==='list_admin_songs'||action==='get_admin_song'){
   const id=String(body?.id||''),after=String(body?.after||'');
   if((single&&!UUID_RE.test(id))||(!single&&after&&!UUID_RE.test(after)))return J({error:'曲IDが不正です。'},400);
   const q=new URLSearchParams({
-    streamer_id:'eq.'+s.streamer_id,
+    streamer_id:'eq.'+s.streamer_id,deleted_at:'is.null',
     select:'id,streamer_id,title,artist,kana_group,category,note,limited,recommend,popular,is_new,active,sort_order,created_at,updated_at',
     order:'id.asc',limit:single?'1':'201'
   });
@@ -140,6 +140,18 @@ if(action==='list_admin_songs'||action==='get_admin_song'){
   }catch{return J({error:'管理用歌リストの通信に失敗しました。'},503);}
 }
 
+if(action==='list_trash'||action==='get_trash_song'){
+  const single=action==='get_trash_song',id=String(body?.id||''),offset=Number(body?.offset??0);
+  if((single&&!UUID_RE.test(id))||!Number.isSafeInteger(offset)||offset<0||offset>1000000)return J({error:'指定が不正です。'},400);
+  const q=new URLSearchParams({streamer_id:'eq.'+s.streamer_id,deleted_at:'not.is.null',select:'id,streamer_id,title,artist,kana_group,category,note,limited,recommend,popular,is_new,active,sort_order,created_at,updated_at,deleted_at,deleted_was_active',order:'deleted_at.desc,id.desc',limit:single?'1':'51',offset:single?'0':String(offset)});
+  if(single)q.set('id','eq.'+id);
+  try{
+    const r=await db('song_request_songs?'+q,{signal:AbortSignal.timeout(10000)});
+    if(!r.ok)return J({error:'ゴミ箱を取得できませんでした。'},503);
+    const rows=await r.json();if(!Array.isArray(rows))return J({error:'取得結果が不正です。'},500);
+    return single?J({ok:true,streamer_id:s.streamer_id,song:rows[0]??null}):J({ok:true,streamer_id:s.streamer_id,songs:rows.slice(0,50),has_more:rows.length>50});
+  }catch{return J({error:'ゴミ箱の取得に失敗しました。'},503);}
+}
 if(action==='list_song_history'){
   const offset=Number(body?.offset??0);
   if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)
@@ -250,7 +262,7 @@ if(action==='add'){
    const id=String(body?.id||'');if(!id)return J({error:'IDがありません。'},400);const x=body?.song||{},allow=['title','artist','kana_group','category','note','limited','recommend','popular','is_new','active','sort_order'],p:any={};for(const k of allow)if(Object.hasOwn(x,k))p[k]=x[k];if('title'in p)p.title=String(p.title).trim();if('artist'in p)p.artist=String(p.artist).trim();
    if('title'in p||'artist'in p){
      if(!UUID_RE.test(id))return J({error:'曲IDが不正です。'},400);
-     const q=new URLSearchParams({streamer_id:'eq.'+s.streamer_id,id:'eq.'+id,select:'title,artist',limit:'1'});
+     const q=new URLSearchParams({streamer_id:'eq.'+s.streamer_id,id:'eq.'+id,deleted_at:'is.null',select:'title,artist',limit:'1'});
      const oldResponse=await db('song_request_songs?'+q);if(!oldResponse.ok)return await songDbFailure(oldResponse);
      const current=(await oldResponse.json())?.[0];if(!current)return J({error:'このルームの曲ではありません。'},404);
      const title=String(p.title??current.title),artist=String(p.artist??current.artist);
@@ -259,10 +271,23 @@ if(action==='add'){
        const warning=await duplicateGuard(title,artist,id);if(warning)return warning;
      }
    }
-   const r=await db(`song_request_songs?id=eq.${encodeURIComponent(id)}&streamer_id=eq.${encodeURIComponent(s.streamer_id)}`,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify(p)});if(!r.ok)return await songDbFailure(r);const rows=await r.json();if(!rows?.[0])return J({error:'このルームの曲ではありません。'},404);return J({ok:true,song:rows[0]});
+   const r=await db(`song_request_songs?id=eq.${encodeURIComponent(id)}&streamer_id=eq.${encodeURIComponent(s.streamer_id)}&deleted_at=is.null`,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify(p)});if(!r.ok)return await songDbFailure(r);const rows=await r.json();if(!rows?.[0])return J({error:'このルームの曲ではありません。'},404);return J({ok:true,song:rows[0]});
  }
- if(action==='delete'){
-   const id=String(body?.id||'');if(!id)return J({error:'IDがありません。'},400);const r=await db(`song_request_songs?id=eq.${encodeURIComponent(id)}&streamer_id=eq.${encodeURIComponent(s.streamer_id)}`,{method:'DELETE',headers:{Prefer:'return=representation'}});if(!r.ok)return await songDbFailure(r);const rows=await r.json();if(!rows?.[0])return J({error:'このルームの曲ではありません。'},404);return J({ok:true});
+ if(action==='delete'||action==='restore'){
+   const id=String(body?.id||'');if(!UUID_RE.test(id))return J({error:'曲IDが不正です。'},400);
+   const restore=action==='restore';
+   const q=new URLSearchParams({id:'eq.'+id,streamer_id:'eq.'+s.streamer_id,deleted_at:restore?'not.is.null':'is.null',select:'*',limit:'1'});
+   const old=await db('song_request_songs?'+q);if(!old.ok)return await songDbFailure(old);
+   const row=(await old.json())?.[0];if(!row)return J({error:'対象曲が見つかりません。'},404);
+   if(restore){
+     const warning=await duplicateGuard(row.title,row.artist,id);if(warning)return warning;
+   }
+   q.delete('select');q.delete('limit');q.set('updated_at','eq.'+row.updated_at);
+   const patch=restore?{deleted_at:null,deleted_was_active:null,active:row.deleted_was_active===true&&body?.restore_public===true}:{deleted_at:new Date().toISOString(),deleted_was_active:row.active,active:false};
+   const r=await db('song_request_songs?'+q,{method:'PATCH',headers:{Prefer:'return=representation'},body:JSON.stringify(patch)});
+   if(!r.ok)return await songDbFailure(r);
+   const rows=await r.json();if(!rows?.[0])return J({error:'他の操作で曲の状態が変わりました。再取得してください。'},409);
+   return J({ok:true,song:rows[0]});
  }
     return J({error:'操作が不正です。'},400);
   }
