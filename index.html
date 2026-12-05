@@ -771,7 +771,7 @@ function renderAllSongs(){
  const q=norm($('#allSongSearch').value),sort=$('#allSongSort').value;
  const publicCount=allRows.filter(s=>s.active===true).length;
  $('#allCount').textContent=allRows.length;$('#publicCount').textContent=publicCount;$('#privateCount').textContent=allRows.length-publicCount;
- $('[data-all-filter]').forEach(b=>{const yes=b.dataset.allFilter===allFilter;b.setAttribute('aria-pressed',String(yes));b.style.borderColor=yes?'var(--accent)':'';});
+ $$('[data-all-filter]').forEach(b=>{const yes=b.dataset.allFilter===allFilter;b.setAttribute('aria-pressed',String(yes));b.style.borderColor=yes?'var(--accent)':'';});
  const rows=allRows.filter(s=>(allFilter==='all'||(allFilter==='public'?s.active===true:s.active===false))&&(!q||norm(s.title).includes(q)||norm(s.artist).includes(q)));
  rows.sort((a,b)=>{let cmp=sort==='title'||sort==='artist'?String(a[sort]||'').localeCompare(String(b[sort]||''),'ja'):String(b[sort+'_at']||'').localeCompare(String(a[sort+'_at']||''));return cmp||String(a.id).localeCompare(String(b.id));});
  allPage=Math.min(allPage,Math.max(0,Math.ceil(rows.length/ALL_PAGE_SIZE)-1));
