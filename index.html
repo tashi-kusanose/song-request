@@ -215,7 +215,30 @@ body.has-room-bg{background-image:linear-gradient(rgba(5,5,9,.70),rgba(5,5,9,.78
 <div id="pwchange" class="overlay"><div class="sheet"><h3>管理PW変更</h3><div class="field"><label>新しいPW</label><input id="newPw" class="input" type="password"></div><div class="field"><label>もう一度入力</label><input id="newPw2" class="input" type="password"></div><div class="btnrow"><button class="btn ghost" data-close="pwchange">キャンセル</button><button id="savePw" class="btn primary">変更</button></div></div></div>
 
 <script>
-const URL='https://esfgrykcvdctnvdqipbj.supabase.co',KEY='sb_publishable_Rwb3qaRXdWZoo05LrbFaDg_29tMI7uI',ADMIN=URL+'/functions/v1/song-request-admin',MEDIA=URL+'/functions/v1/song-request-media';
+// RELEASE GATE: this development branch never connects to the production song database.
+const DEV_CONFIG=window.SONG_LIST_TEST_BACKEND;
+const PROD_HOST='esfgrykcvdctnvdqipbj.supabase.co';
+const otherLiveHost='gsyddnwcpjzflnvtjmgy.supabase.co';
+function validateTestBackend(config){
+  try{
+    const u=new URL(config?.url||'');
+    const local=['localhost','127.0.0.1','[::1]'].includes(u.hostname);
+    return !!config?.publishableKey&&typeof config.publishableKey==='string'&&
+      (local?(u.protocol==='http:'||u.protocol==='https:'):u.protocol==='https:')&&
+      ![PROD_HOST,otherLiveHost].includes(u.hostname)&&
+      !u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==='/'&&
+      (local||u.hostname.endsWith('.supabase.co'));
+  }catch{return false;}
+}
+if(!validateTestBackend(DEV_CONFIG)){
+  document.body.replaceChildren();
+  const notice=document.createElement('main');
+  notice.style.cssText='max-width:560px;margin:12vh auto;padding:24px;color:#eee;font:16px/1.7 sans-serif';
+  notice.textContent='開発環境：分離テスト用の接続設定が未登録です。本番データ保護のため、この画面からの通信・編集を停止しています。';
+  document.body.append(notice);
+  throw Error('ISOLATED_TEST_BACKEND_REQUIRED');
+}
+const URL=new URL(DEV_CONFIG.url).origin,KEY=DEV_CONFIG.publishableKey,ADMIN=URL+'/functions/v1/song-request-admin',MEDIA=URL+'/functions/v1/song-request-media';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 function roomSlug(){const q=new URLSearchParams(location.search).get('room');return(q||'natsumi').trim().toLowerCase()}
 const SLUG=roomSlug(),TOKKEY='song_admin_'+SLUG,FAVKEY='song_fav_'+SLUG,REQNAMEKEY='song_requester_name_'+SLUG;
@@ -359,11 +382,12 @@ function openHeaderTextEditor(){
 async function fetchPublicSongs(streamerId){
   const result=[];
   for(let offset=0;;offset+=200){
-    const query=new URLSearchParams({select:'*',streamer_id:'eq.'+streamerId,active:'eq.true',order:'sort_order.asc,created_at.asc,id.asc',limit:'200',offset:String(offset)});
-    const r=await fetch(URL+'/rest/v1/song_request_songs?'+query,{headers:{apikey:KEY},cache:'no-store'});
+    const query=new URLSearchParams({select:'id,streamer_id,title,artist,kana_group,category,note,limited,recommend,popular,is_new,active,sort_order,created_at,updated_at',streamer_id:'eq.'+streamerId,active:'eq.true',order:'sort_order.asc,created_at.asc,id.asc',limit:'200',offset:String(offset)});
+    const r=await fetch(URL+'/rest/v1/song_request_songs?'+query,{headers:{apikey:KEY},cache:'no-store',signal:AbortSignal.timeout(10000)});
     if(!r.ok)throw Error('歌リスト取得エラー (HTTP '+r.status+')');
     const page=await r.json();if(!Array.isArray(page))throw Error('歌リストの応答形式が不正です');
     result.push(...page);
+    if(result.length>10000)throw Error('歌リスト取得上限を超えました');
     if(page.length<200)return result;
   }
 }
@@ -631,10 +655,10 @@ async function reportSongError(trace,operation,e){
   try{const d=await call({action:'report_song_error',trace_id:trace,operation,stage,http_status:e.status??null},3000);return d.ok===true;}catch{return false;}
 }
 async function call(p,timeout=15000){
-  let h={'Content-Type':'application/json'};if(token)h['x-admin-token']=token;
+  let h={'Content-Type':'application/json'};if(token){h['x-admin-token']=token;if(p.action!=='login'){if(!room?.id)throw diagnosticError('response','管理ルームを取得できません');p={...p,expected_room_id:room.id};}}
   let r,d;
   try{r=await fetch(ADMIN,{method:'POST',headers:h,body:JSON.stringify(p),signal:AbortSignal.timeout(timeout)});}catch{throw diagnosticError('network','通信に失敗しました。')}
-  if(r.status===401&&p.action!=='login'){token='';sessionStorage.removeItem(TOKKEY);localStorage.removeItem(TOKKEY);clearAllSongs();clearTrash();$('#allSongs').classList.remove('show');$('#songTrash').classList.remove('show');adminUI()}
+  if(r.status===401&&p.action!=='login'){token='';sessionStorage.removeItem(TOKKEY);localStorage.removeItem(TOKKEY);clearAllSongs();clearTrash();clearPrivatePanels();adminUI()}
   try{d=await r.json();}catch{throw Object.assign(diagnosticError(r.status===401?'authentication':'response','応答を確認できませんでした。'),{status:r.status});}
   if(r.status===409&&d?.code==='DUPLICATE_CONFIRMATION_REQUIRED'&&typeof d.duplicate_confirmation==='string'&&Array.isArray(d.duplicates))throw Object.assign(diagnosticError('duplicate','重複候補があります'),{duplicate:d});
   if(!r.ok)throw Object.assign(diagnosticError(r.status===401?'authentication':d.trace_id?'server':'response',p.trace_id?'操作結果を確認できませんでした。':String(d.error||'処理に失敗しました')),{status:r.status});
@@ -752,7 +776,7 @@ $$('[data-nav]').forEach(b=>b.onclick=()=>{state.f=b.dataset.nav;inlineArtist=''
 $('#navSearch').onclick=()=>{$('#search').focus();scrollTo(0,0)};$('#secret').onclick=()=>{adminUI();open('admin');if(token)checkRequestAccepting()};
 
 $('#loginBtn').onclick=async()=>{try{let d=await call({action:'login',room:SLUG,password:$('#pw').value});token=d.token;sessionStorage.setItem(TOKKEY,token);localStorage.setItem(TOKKEY,token);$('#pw').value='';adminUI();toast('ログインしました')}catch(e){toast(e.message)}};
-$('#logoutBtn').onclick=async()=>{try{await call({action:'logout'})}catch{}token='';sessionStorage.removeItem(TOKKEY);localStorage.removeItem(TOKKEY);clearAllSongs();clearTrash();adminUI();close('admin')};
+$('#logoutBtn').onclick=async()=>{try{await call({action:'logout'})}catch{}token='';sessionStorage.removeItem(TOKKEY);localStorage.removeItem(TOKKEY);clearAllSongs();clearTrash();clearPrivatePanels();adminUI();close('admin')};
 $('#adminAcceptBtn').onclick=async()=>{
   const b=$('#adminAcceptBtn'),next=room?.request_accepting===false;
   b.disabled=true;
@@ -846,6 +870,12 @@ $('#allSongSort').onchange=()=>{allPage=0;renderAllSongs()};
 $('#allSongPrev').onclick=()=>{allPage=Math.max(0,allPage-1);renderAllSongs()};
 $('#allSongNext').onclick=()=>{allPage++;renderAllSongs()};
 let trashOffset=0,trashSeq=0,trashBusy=false,trashHasMore=false;
+function clearPrivatePanels(){
+ for(const id of ['allSongs','songTrash','songHistory','songErrors','edit'])$('#'+id)?.classList.remove('show');
+ for(const id of ['songHistoryList','songErrorList'])$('#'+id)?.replaceChildren();
+ for(const id of ['fTitle','fArtist','fNote','songId'])if($('#'+id))$('#'+id).value='';
+ resetDuplicateWarning();
+}
 function clearTrash(){++trashSeq;$('#trashList').replaceChildren();$('#trashStatus').textContent='';$('#trashPrev').disabled=$('#trashNext').disabled=true;}
 function trashControls(busy){
  $('#trashBack').disabled=$('#trashReload').disabled=busy;
