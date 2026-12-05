@@ -1,0 +1,19 @@
+// Add this block immediately after the existing verified session guard:
+// const s=await session(req);if(!s.ok)return J({error:'管理ログインが必要です。'},401);
+// Existing db(), J(), session() and body/action are reused. Do not deploy as a standalone function.
+if(action==='list_song_history'){
+  const offset=Number(body?.offset??0);
+  if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)
+    return J({error:'ページ指定が不正です。'},400);
+  const q=new URLSearchParams({
+    streamer_id:'eq.'+s.streamer_id,
+    select:'id,song_id,operation,occurred_at,result,before_song,after_song',
+    order:'occurred_at.desc,id.desc',
+    limit:'51',offset:String(offset)
+  });
+  const r=await db('song_request_song_history?'+q);
+  if(!r.ok)return J({error:'操作履歴を取得できませんでした。'},500);
+  const rows=await r.json();
+  if(!Array.isArray(rows))return J({error:'操作履歴の取得結果が不正です。'},500);
+  return J({ok:true,history:rows.slice(0,50),has_more:rows.length>50});
+}
