@@ -137,9 +137,16 @@ body.has-room-bg{background-image:linear-gradient(rgba(5,5,9,.70),rgba(5,5,9,.78
 
 <div id="admin" class="overlay"><div class="sheet">
   <div id="login"><h3 id="adminTitle">管理モード</h3><p class="sub">配信者専用PWを入力してください。</p><div class="field"><label>管理PW</label><input id="pw" class="input" type="password"></div><div class="btnrow"><button class="btn ghost" data-close="admin">閉じる</button><button id="loginBtn" class="btn primary">ログイン</button></div></div>
-  <div id="menu" hidden><h3>管理モード</h3><p class="sub">曲・ヘッダー文字・デザイン・PWを管理できます。</p><div class="btnrow"><button id="logoutBtn" class="btn ghost">ログアウト</button><button id="addBtn" class="btn primary">＋ 曲を追加</button></div><button id="adminAcceptBtn" class="btn ghost" style="width:100%;margin-top:8px">🟢 リクエスト受付中（タップで停止）</button><button id="requestBoardBtn" class="btn primary" style="width:100%;margin-top:8px">🔔 リクエスト受付ボード</button><button id="headerTextBtn" class="btn ghost" style="width:100%;margin-top:8px">✏️ ヘッダー文字設定</button><button id="designBtn" class="btn ghost" style="width:100%;margin-top:8px">🎨 デザイン設定</button><button id="changePw" class="btn ghost" style="width:100%;margin-top:8px">PW変更</button></div>
+  <div id="menu" hidden><h3>管理モード</h3><p class="sub">曲・ヘッダー文字・デザイン・PWを管理できます。</p><div class="btnrow"><button id="logoutBtn" class="btn ghost">ログアウト</button><button id="addBtn" class="btn primary">＋ 曲を追加</button></div><button id="adminAcceptBtn" class="btn ghost" style="width:100%;margin-top:8px">🟢 リクエスト受付中（タップで停止）</button><button id="requestBoardBtn" class="btn primary" style="width:100%;margin-top:8px">🔔 リクエスト受付ボード</button><button id="songHistoryBtn" class="btn ghost" style="width:100%;margin-top:8px">🕒 曲の操作履歴</button><button id="headerTextBtn" class="btn ghost" style="width:100%;margin-top:8px">✏️ ヘッダー文字設定</button><button id="designBtn" class="btn ghost" style="width:100%;margin-top:8px">🎨 デザイン設定</button><button id="changePw" class="btn ghost" style="width:100%;margin-top:8px">PW変更</button></div>
 </div></div>
 
+<div id="songHistory" class="overlay"><div class="sheet">
+  <h3>曲の操作履歴</h3><p class="sub">機能導入後の登録・編集・公開変更・削除を表示します。日時は日本時間です。</p>
+  <div id="songHistoryStatus" role="status" aria-live="polite" class="sub"></div>
+  <div id="songHistoryList" style="display:grid;gap:8px;max-height:48vh;overflow-y:auto"></div>
+  <div class="btnrow"><button id="historyPrev" class="btn ghost" disabled>前へ</button><button id="historyNext" class="btn ghost" disabled>次へ</button></div>
+  <div class="btnrow"><button id="historyBack" class="btn ghost">管理メニューへ</button><button id="historyReload" class="btn primary">再取得</button></div>
+</div></div>
 <div id="headertext" class="overlay"><div class="sheet">
   <h3>ヘッダー文字設定</h3>
   <p class="sub">このルームのページ上部に表示する文字を変更できます。</p>
@@ -710,6 +717,43 @@ async function openStandaloneBoard(){
   location.href=u.toString();
 }
 $('#addBtn').onclick=()=>{close('admin');edit(null)};$('#fab').onclick=()=>edit(null);$('#changePw').onclick=()=>{close('admin');open('pwchange')};$('#designBtn').onclick=openThemeEditor;$('#headerTextBtn').onclick=openHeaderTextEditor;$('#requestBoardBtn').onclick=()=>openStandaloneBoard().catch(e=>toast(e.message));
+
+let historyOffset=0,historyRequest=0;
+const HISTORY_LABEL={add:'登録',edit:'編集',publish:'公開',unpublish:'非公開',delete:'削除'};
+function renderHistoryRow(row){
+  const card=document.createElement('div');card.className='box';
+  const song=row.after_song||row.before_song||{};
+  const label=document.createElement('strong');label.textContent=(HISTORY_LABEL[row.operation]||'不明')+'｜'+(song.title||'曲名不明')+' / '+(song.artist||'');card.append(label);
+  const time=document.createElement('div');time.className='sub';time.textContent=new Date(row.occurred_at).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})+'｜記録済み';card.append(time);
+  const details=document.createElement('details'),summary=document.createElement('summary');summary.textContent='変更内容を見る';details.append(summary);
+  const fields={title:'曲名',artist:'アーティスト',kana_group:'50音',category:'カテゴリ',note:'注記',limited:'注記あり',recommend:'おすすめ',popular:'よく歌う',is_new:'新曲',active:'公開',sort_order:'並び順'};
+  const format=v=>v===undefined?'—':typeof v==='boolean'?(v?'はい':'いいえ'):String(v??'');
+  for(const [key,name] of Object.entries(fields)){
+    const before=row.before_song?.[key],after=row.after_song?.[key];
+    if(row.before_song&&row.after_song&&before===after)continue;
+    const line=document.createElement('div');line.style.cssText='font-size:12px;white-space:pre-wrap;overflow-wrap:anywhere;margin-top:5px';
+    line.textContent=name+'：'+format(before)+' → '+format(after);details.append(line);
+  }
+  card.append(details);return card;
+}
+async function loadSongHistory(offset=0){
+  const request=++historyRequest,prev=$('#historyPrev'),next=$('#historyNext'),list=$('#songHistoryList'),status=$('#songHistoryStatus');
+  prev.disabled=next.disabled=true;list.replaceChildren();status.textContent='読み込み中…';
+  try{
+    const d=await call({action:'list_song_history',offset});
+    if(request!==historyRequest)return;
+    if(d.ok!==true||!Array.isArray(d.history))throw Error('取得結果が不正です');
+    historyOffset=offset;
+    status.textContent=d.history.length?(offset+1)+'〜'+(offset+d.history.length)+'件目':'記録された操作はありません';
+    d.history.forEach(row=>list.append(renderHistoryRow(row)));list.scrollTop=0;
+    prev.disabled=offset===0;next.disabled=!d.has_more;
+  }catch(e){if(request===historyRequest)status.textContent='取得できませんでした。'+String(e.message||'再取得してください');}
+}
+$('#songHistoryBtn').onclick=()=>{close('admin');open('songHistory');loadSongHistory(0)};
+$('#historyPrev').onclick=()=>loadSongHistory(Math.max(0,historyOffset-50));
+$('#historyNext').onclick=()=>loadSongHistory(historyOffset+50);
+$('#historyReload').onclick=()=>loadSongHistory(0);
+$('#historyBack').onclick=()=>{++historyRequest;$('#songHistoryList').replaceChildren();close('songHistory');adminUI();open('admin')};
 
 $('#headerTextSave').onclick=async()=>{
   const header={
