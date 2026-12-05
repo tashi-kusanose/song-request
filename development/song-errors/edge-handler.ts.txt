@@ -1,0 +1,67 @@
+// Insert helpers after db() declaration. Only fixed fields; never log raw payloads or error messages.
+const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const songOps=['add','update','delete'];
+const clientStages=['authentication','network','response','refresh','visibility','unexpected'];
+async function recordSongError(room:string,trace:string,source:string,operation:string,stage:string,status:number|null=null,code:string|null=null){
+  const event={streamer_id:room,trace_id:trace,source,operation,stage,http_status:status,database_code:code};
+  // Do not allow a failure in diagnostics to change the original operation result.
+  try{
+    const r=await db('song_request_song_errors?on_conflict=streamer_id,trace_id,source',{
+      method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},
+      body:JSON.stringify(event),signal:AbortSignal.timeout(3000)
+    });
+    if(r.ok)return true;
+  }catch{}
+  console.warn(JSON.stringify({type:'song_error_log_unavailable',trace_id:trace,source,operation,stage}));
+  return false;
+}
+// Immediately after the existing authenticated session guard, add these handlers.
+if(action==='report_song_error'){
+  const trace=String(body?.trace_id||''),op=String(body?.operation||''),stage=String(body?.stage||'');
+  if(!UUID_RE.test(trace)||!songOps.includes(op)||!clientStages.includes(stage))return J({error:'診断情報が不正です。'},400);
+  const status=Number.isInteger(body?.http_status)&&body.http_status>=100&&body.http_status<=599?body.http_status:null;
+  const stored=await recordSongError(s.streamer_id,trace,'client',op,stage,status);
+  return stored?J({ok:true}):J({error:'診断記録を保存できませんでした。'},503);
+}
+if(action==='list_song_errors'){
+  const offset=Number(body?.offset??0);
+  if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)return J({error:'ページ指定が不正です。'},400);
+  const q=new URLSearchParams({streamer_id:'eq.'+s.streamer_id,select:'trace_id,source,operation,stage,http_status,database_code,occurred_at',order:'occurred_at.desc,id.desc',limit:'51',offset:String(offset)});
+  const r=await db('song_request_song_errors?'+q);
+  if(!r.ok)return J({error:'エラー履歴を取得できませんでした。'},500);
+  const rows=await r.json();
+  if(!Array.isArray(rows))return J({error:'取得結果が不正です。'},500);
+  return J({ok:true,errors:rows.slice(0,50),has_more:rows.length>50});
+}
+// Replace the existing add/update/delete action dispatch with the following wrapper.
+// Move the original three handlers into async function runSongMutation() WITHOUT altering room scoping.
+// Apply the two changes described below to the original handlers.
+// 1. For each DB error, replace J({error:await r.text()},400) with:
+//    return await songDbFailure(r);
+// 2. For add's initial sort-order lookup, check r.ok before parsing:
+//    if(!r.ok)return await songDbFailure(r);
+// Insert this wrapper in the authenticated scope:
+if(songOps.includes(action)){
+  const trace=UUID_RE.test(String(body?.trace_id||''))?String(body.trace_id):crypto.randomUUID();
+  async function songDbFailure(r:Response){
+    let code=null;
+    try{const d=await r.json();if(typeof d?.code==='string'&&/^[A-Z0-9]{5}$/.test(d.code))code=d.code;}catch{}
+    await recordSongError(s.streamer_id,trace,'server',action,'database',r.status,code);
+    return J({error:'データベース処理に失敗しました。',trace_id:trace},r.status>=500?503:400);
+  }
+  try{
+    const response=await runSongMutation();
+    if(!response.ok){
+      const d=await response.json();
+      if(!d.trace_id)await recordSongError(s.streamer_id,trace,'server',action,response.status===404?'not_found':'validation',response.status);
+      return J({error:d.error||'操作に失敗しました。',trace_id:trace},response.status);
+    }
+    return response;
+  }catch{
+    await recordSongError(s.streamer_id,trace,'server',action,'unexpected',500);
+    return J({error:'処理結果を確認できませんでした。',trace_id:trace},500);
+  }
+}
+// runSongMutation must be defined inside the wrapper to access songDbFailure and s.
+// Auth failures before a verified session cannot be attributed to a room; log only
+// a validated trace ID, action and fixed authentication stage to Edge console, never a token.
