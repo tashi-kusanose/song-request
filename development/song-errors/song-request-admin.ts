@@ -17,7 +17,7 @@ async function derive(p:string,salt:string,it:number){const k=await crypto.subtl
 function eq(a:string,b:string){if(a.length!==b.length)return false;let d=0;for(let i=0;i<a.length;i++)d|=a.charCodeAt(i)^b.charCodeAt(i);return d===0}
 async function db(path:string,init:RequestInit={}){return fetch(`${URL}/rest/v1/${path}`,{...init,headers:{...baseHeaders,...(init.headers||{})}})}
 async function roomBySlug(slug:string){const r=await db(`song_request_streamers?slug=eq.${encodeURIComponent(slug)}&active=eq.true&select=id,slug,display_name,request_accepting`);if(!r.ok)return null;return (await r.json())?.[0]||null}
-async function session(req:Request){const t=req.headers.get('x-admin-token')||'';if(!t)return {ok:false,hash:'',streamer_id:''};const h=await sha(t);const r=await db(`song_request_room_sessions?token_hash=eq.${encodeURIComponent(h)}&select=streamer_id,expires_at`);const a=await r.json();if(!a?.[0])return {ok:false,hash:h,streamer_id:''};if(new Date(a[0].expires_at).getTime()<=Date.now()){await db(`song_request_room_sessions?token_hash=eq.${encodeURIComponent(h)}`,{method:'DELETE'});return {ok:false,hash:h,streamer_id:''}}return {ok:true,hash:h,streamer_id:a[0].streamer_id}}
+async function session(req:Request){const t=req.headers.get('x-admin-token')||'';if(!t)return {ok:false,hash:'',streamer_id:''};const h=await sha(t);const r=await db(`song_request_room_sessions?token_hash=eq.${encodeURIComponent(h)}&select=streamer_id,expires_at`);if(!r.ok)return {ok:false,hash:h,streamer_id:''};const a=await r.json();if(!Array.isArray(a)||!a[0]||!UUID_RE.test(String(a[0].streamer_id)))return {ok:false,hash:h,streamer_id:''};if(!Number.isFinite(Date.parse(a[0].expires_at))||Date.parse(a[0].expires_at)<=Date.now()){await db(`song_request_room_sessions?token_hash=eq.${encodeURIComponent(h)}`,{method:'DELETE'});return {ok:false,hash:h,streamer_id:''}}return {ok:true,hash:h,streamer_id:a[0].streamer_id}}
 function isHex(v:any){return /^#[0-9a-fA-F]{6}$/.test(String(v||''))}
 const UUID_RE=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const songOps=['add','update','delete','restore'];
@@ -45,14 +45,13 @@ async function findSongDuplicates(roomId:string,title:string,artist:string,exclu
 }
 const clientStages=['authentication','network','response','refresh','visibility','unexpected'];
 async function recordSongError(room:string,trace:string,source:string,operation:string,stage:string,status:number|null=null,code:string|null=null){
-  const event={streamer_id:room,trace_id:trace,source,operation,stage,http_status:status,database_code:code};
+  const event={p_room:room,p_trace:trace,p_source:source,p_operation:operation,p_stage:stage,p_status:status,p_code:code};
   // Do not allow a failure in diagnostics to change the original operation result.
   try{
-    const r=await db('song_request_song_errors?on_conflict=streamer_id,trace_id,source',{
-      method:'POST',headers:{Prefer:'resolution=ignore-duplicates,return=minimal'},
-      body:JSON.stringify(event),signal:AbortSignal.timeout(3000)
+    const r=await db('rpc/song_request_record_error',{
+      method:'POST',body:JSON.stringify(event),signal:AbortSignal.timeout(3000)
     });
-    if(r.ok)return true;
+    if(r.ok&&await r.json()===true)return true;
   }catch{}
   console.warn(JSON.stringify({type:'song_error_log_unavailable',trace_id:trace,source,operation,stage}));
   return false;
@@ -117,6 +116,9 @@ Deno.serve(async(req)=>{
  if(songOps.includes(action)){const trace=UUID_RE.test(String(body?.trace_id||''))?String(body.trace_id):crypto.randomUUID();console.warn(JSON.stringify({type:'song_error',trace_id:trace,operation:action,stage:'authentication'}));return J({error:'管理ログインが必要です。',trace_id:trace},401);}
  return J({error:'管理ログインが必要です。'},401);
 }
+// New clients bind every admin request to their loaded room. Legacy clients omit the field.
+if(body?.expected_room_id!==undefined&&body.expected_room_id!==s.streamer_id)
+ return J({error:'管理ルームが一致しません。再ログインしてください。'},403);
 // Phase 4: session determines room; client cannot override it.
 if(action==='list_admin_songs'||action==='get_admin_song'){
   const single=action==='get_admin_song';
@@ -238,7 +240,7 @@ if(action==='list_song_errors'){
  if(songOps.includes(action)){
   const trace=UUID_RE.test(String(body?.trace_id||''))?String(body.trace_id):crypto.randomUUID();
   async function songDbFailure(r:Response){
-    let code=null;
+    let code:string|null=null;
     try{const d=await r.json();if(typeof d?.code==='string'&&/^[A-Z0-9]{5}$/.test(d.code))code=d.code;}catch{}
     await recordSongError(s.streamer_id,trace,'server',action,'database',r.status,code);
     return J({error:'データベース処理に失敗しました。',trace_id:trace},r.status>=500?503:400);
