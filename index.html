@@ -214,6 +214,7 @@ body.has-room-bg{background-image:linear-gradient(rgba(5,5,9,.70),rgba(5,5,9,.78
 <div id="edit" class="overlay"><div class="sheet"><h3 id="editTitle">曲を追加</h3><input id="songId" type="hidden"><div class="field"><label>曲名 *</label><input id="fTitle" class="input"></div><div class="field"><label>アーティスト名 *</label><input id="fArtist" class="input"></div><div class="field"><label>50音</label><select id="fKana" class="select"><option>オリジナル</option><option>あ</option><option>い</option><option>う</option><option>え</option><option>お</option><option>か</option><option>き</option><option>く</option><option>け</option><option>こ</option><option>さ</option><option>し</option><option>す</option><option>せ</option><option>そ</option><option>た</option><option>ち</option><option>つ</option><option>て</option><option>と</option><option>な</option><option>に</option><option>ぬ</option><option>ね</option><option>の</option><option>は</option><option>ひ</option><option>ふ</option><option>へ</option><option>ほ</option><option>ま</option><option>み</option><option>む</option><option>め</option><option>も</option><option>や</option><option>ゆ</option><option>よ</option><option>ら</option><option>り</option><option>る</option><option>れ</option><option>ろ</option><option>わ</option><option>その他</option></select></div><div class="field"><label>注記</label><textarea id="fNote" class="textarea"></textarea></div><div class="checks"><label class="check"><input id="fOriginal" type="checkbox">オリジナル</label><label class="check"><input id="fLimited" type="checkbox">▲注記あり</label><label class="check"><input id="fRecommend" type="checkbox">おすすめ</label><label class="check"><input id="fPopular" type="checkbox">よく歌う</label><label class="check"><input id="fNew" type="checkbox">新曲</label><label class="check"><input id="fActive" type="checkbox" checked>公開</label></div><div class="btnrow"><button class="btn ghost" data-close="edit">キャンセル</button><button id="saveBtn" class="btn primary">保存</button></div><div id="saveStatus" class="box" role="status" aria-live="polite" hidden style="margin-top:10px;white-space:pre-wrap;overflow-wrap:anywhere"></div><button id="deleteBtn" class="btn danger">この曲を削除</button></div></div>
 <div id="pwchange" class="overlay"><div class="sheet"><h3>管理PW変更</h3><div class="field"><label>新しいPW</label><input id="newPw" class="input" type="password"></div><div class="field"><label>もう一度入力</label><input id="newPw2" class="input" type="password"></div><div class="btnrow"><button class="btn ghost" data-close="pwchange">キャンセル</button><button id="savePw" class="btn primary">変更</button></div></div></div>
 
+<script src="development-backend.js"></script>
 <script>
 // RELEASE GATE: this development branch never connects to the production song database.
 const DEV_CONFIG=window.SONG_LIST_TEST_BACKEND;
@@ -221,9 +222,9 @@ const PROD_HOST='esfgrykcvdctnvdqipbj.supabase.co';
 const otherLiveHost='gsyddnwcpjzflnvtjmgy.supabase.co';
 function validateTestBackend(config){
   try{
-    const u=new URL(config?.url||'');
+    const u=new window.URL(config?.url||'');
     const local=['localhost','127.0.0.1','[::1]'].includes(u.hostname);
-    return !!config?.publishableKey&&typeof config.publishableKey==='string'&&
+    return typeof config?.publishableKey==='string'&&(config.publishableKey.startsWith('sb_publishable_')||config.publishableKey.startsWith('eyJ'))&&
       (local?(u.protocol==='http:'||u.protocol==='https:'):u.protocol==='https:')&&
       ![PROD_HOST,otherLiveHost].includes(u.hostname)&&
       !u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==='/'&&
@@ -238,7 +239,7 @@ if(!validateTestBackend(DEV_CONFIG)){
   document.body.append(notice);
   throw Error('ISOLATED_TEST_BACKEND_REQUIRED');
 }
-const URL=new URL(DEV_CONFIG.url).origin,KEY=DEV_CONFIG.publishableKey,ADMIN=URL+'/functions/v1/song-request-admin',MEDIA=URL+'/functions/v1/song-request-media';
+const URL=new window.URL(DEV_CONFIG.url).origin,KEY=DEV_CONFIG.publishableKey,ADMIN=URL+'/functions/v1/song-request-admin',MEDIA=URL+'/functions/v1/song-request-media';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 function roomSlug(){const q=new URLSearchParams(location.search).get('room');return(q||'natsumi').trim().toLowerCase()}
 const SLUG=roomSlug(),TOKKEY='song_admin_'+SLUG,FAVKEY='song_fav_'+SLUG,REQNAMEKEY='song_requester_name_'+SLUG;
@@ -789,7 +790,7 @@ $('#adminAcceptBtn').onclick=async()=>{
 };
 async function openStandaloneBoard(){
   const d=await call({action:'get_request_board_link'});
-  const u=new URL('requests.html',location.href);
+  const u=new window.URL('requests.html',location.href);
   u.search='?room='+encodeURIComponent(SLUG);
   u.hash='key='+encodeURIComponent(d.access_key);
   location.href=u.toString();
