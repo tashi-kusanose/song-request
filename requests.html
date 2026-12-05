@@ -65,9 +65,9 @@ button,input{font:inherit}.wrap{width:min(100%,760px);margin:auto;padding:18px 1
 </div>
 <div id="toast" class="toast"></div>
 
+<script src="development-backend.js"></script>
 <script>
-const URL='https://esfgrykcvdctnvdqipbj.supabase.co';
-const KEY='sb_publishable_Rwb3qaRXdWZoo05LrbFaDg_29tMI7uI';
+const DEV_CONFIG=window.songListTestBackend(),URL=DEV_CONFIG.url,KEY=DEV_CONFIG.publishableKey;
 const ADMIN=URL+'/functions/v1/song-request-admin';
 const BOARD=URL+'/functions/v1/song-request-board';
 const $=s=>document.querySelector(s);
@@ -75,7 +75,7 @@ function resolveRoomSlug(){
   const direct=new URLSearchParams(location.search).get('room');
   if(direct)return direct.trim().toLowerCase();
   try{
-    const ref=new URL(document.referrer);
+    const ref=new window.URL(document.referrer);
     const fromRef=ref.searchParams.get('room');
     if(fromRef)return fromRef.trim().toLowerCase();
   }catch{}
