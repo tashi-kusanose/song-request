@@ -95,6 +95,29 @@ Deno.serve(async(req)=>{
  if(songOps.includes(action)){const trace=UUID_RE.test(String(body?.trace_id||''))?String(body.trace_id):crypto.randomUUID();console.warn(JSON.stringify({type:'song_error',trace_id:trace,operation:action,stage:'authentication'}));return J({error:'管理ログインが必要です。',trace_id:trace},401);}
  return J({error:'管理ログインが必要です。'},401);
 }
+// Phase 4: session determines room; client cannot override it.
+if(action==='list_admin_songs'||action==='get_admin_song'){
+  const single=action==='get_admin_song';
+  const id=String(body?.id||''),after=String(body?.after||'');
+  if((single&&!UUID_RE.test(id))||(!single&&after&&!UUID_RE.test(after)))return J({error:'曲IDが不正です。'},400);
+  const q=new URLSearchParams({
+    streamer_id:'eq.'+s.streamer_id,
+    select:'id,streamer_id,title,artist,kana_group,category,note,limited,recommend,popular,is_new,active,sort_order,created_at,updated_at',
+    order:'id.asc',limit:single?'1':'201'
+  });
+  if(single)q.set('id','eq.'+id);
+  else if(after)q.set('id','gt.'+after);
+  try{
+    const r=await db('song_request_songs?'+q,{signal:AbortSignal.timeout(10000)});
+    if(!r.ok)return J({error:'管理用歌リストを取得できませんでした。'},503);
+    const rows=await r.json();
+    if(!Array.isArray(rows))return J({error:'取得結果が不正です。'},500);
+    if(single)return J({ok:true,streamer_id:s.streamer_id,song:rows[0]??null});
+    const page=rows.slice(0,200);
+    return J({ok:true,streamer_id:s.streamer_id,songs:page,next:rows.length>200?page[page.length-1].id:null});
+  }catch{return J({error:'管理用歌リストの通信に失敗しました。'},503);}
+}
+
 if(action==='list_song_history'){
   const offset=Number(body?.offset??0);
   if(!Number.isSafeInteger(offset)||offset<0||offset>1000000)
