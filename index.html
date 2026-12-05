@@ -137,9 +137,23 @@ body.has-room-bg{background-image:linear-gradient(rgba(5,5,9,.70),rgba(5,5,9,.78
 
 <div id="admin" class="overlay"><div class="sheet">
   <div id="login"><h3 id="adminTitle">管理モード</h3><p class="sub">配信者専用PWを入力してください。</p><div class="field"><label>管理PW</label><input id="pw" class="input" type="password"></div><div class="btnrow"><button class="btn ghost" data-close="admin">閉じる</button><button id="loginBtn" class="btn primary">ログイン</button></div></div>
-  <div id="menu" hidden><h3>管理モード</h3><p class="sub">曲・ヘッダー文字・デザイン・PWを管理できます。</p><div class="btnrow"><button id="logoutBtn" class="btn ghost">ログアウト</button><button id="addBtn" class="btn primary">＋ 曲を追加</button></div><button id="adminAcceptBtn" class="btn ghost" style="width:100%;margin-top:8px">🟢 リクエスト受付中（タップで停止）</button><button id="requestBoardBtn" class="btn primary" style="width:100%;margin-top:8px">🔔 リクエスト受付ボード</button><button id="songErrorsBtn" class="btn ghost" style="width:100%;margin-top:8px">⚠ 曲のエラー履歴</button><button id="songHistoryBtn" class="btn ghost" style="width:100%;margin-top:8px">🕒 曲の操作履歴</button><button id="headerTextBtn" class="btn ghost" style="width:100%;margin-top:8px">✏️ ヘッダー文字設定</button><button id="designBtn" class="btn ghost" style="width:100%;margin-top:8px">🎨 デザイン設定</button><button id="changePw" class="btn ghost" style="width:100%;margin-top:8px">PW変更</button></div>
+  <div id="menu" hidden><h3>管理モード</h3><p class="sub">曲・ヘッダー文字・デザイン・PWを管理できます。</p><div class="btnrow"><button id="logoutBtn" class="btn ghost">ログアウト</button><button id="addBtn" class="btn primary">＋ 曲を追加</button></div><button id="adminAcceptBtn" class="btn ghost" style="width:100%;margin-top:8px">🟢 リクエスト受付中（タップで停止）</button><button id="requestBoardBtn" class="btn primary" style="width:100%;margin-top:8px">🔔 リクエスト受付ボード</button><button id="allSongsBtn" class="btn primary" style="width:100%;margin-top:8px">♫ 全曲管理（公開・非公開）</button><button id="songErrorsBtn" class="btn ghost" style="width:100%;margin-top:8px">⚠ 曲のエラー履歴</button><button id="songHistoryBtn" class="btn ghost" style="width:100%;margin-top:8px">🕒 曲の操作履歴</button><button id="headerTextBtn" class="btn ghost" style="width:100%;margin-top:8px">✏️ ヘッダー文字設定</button><button id="designBtn" class="btn ghost" style="width:100%;margin-top:8px">🎨 デザイン設定</button><button id="changePw" class="btn ghost" style="width:100%;margin-top:8px">PW変更</button></div>
 </div></div>
 
+<div id="allSongs" class="overlay"><div class="sheet">
+<h3>全曲管理</h3><p class="sub">公開・非公開の登録曲をまとめて確認・編集できます。</p>
+<div id="allSongCounts" style="display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:6px;margin:10px 0">
+<button class="btn ghost" data-all-filter="all" aria-pressed="true">全曲 <strong id="allCount">—</strong></button>
+<button class="btn ghost" data-all-filter="public" aria-pressed="false">公開 <strong id="publicCount">—</strong></button>
+<button class="btn ghost" data-all-filter="private" aria-pressed="false">非公開 <strong id="privateCount">—</strong></button>
+</div>
+<div class="field"><input id="allSongSearch" class="input" type="search" placeholder="曲名・アーティスト名で検索" aria-label="曲名・アーティスト名で検索"></div>
+<div class="field"><select id="allSongSort" class="select" aria-label="並び順"><option value="updated">最終更新が新しい順</option><option value="created">登録が新しい順</option><option value="title">曲名順</option><option value="artist">アーティスト順</option></select></div>
+<div id="allSongStatus" class="sub" role="status" aria-live="polite"></div>
+<div id="allSongList" style="display:grid;gap:6px;max-height:42vh;overflow:auto"></div>
+<div class="btnrow"><button id="allSongPrev" class="btn ghost" disabled>前へ</button><button id="allSongNext" class="btn ghost" disabled>次へ</button></div>
+<div class="btnrow"><button id="allSongBack" class="btn ghost">管理メニュー</button><button id="allSongReload" class="btn ghost">再取得</button><button id="allSongAdd" class="btn primary">＋ 追加</button></div>
+</div></div>
 <div id="songErrors" class="overlay"><div class="sheet"><h3>曲のエラー履歴</h3><p class="sub">記録された診断情報を表示します。通信断など、記録できない場合もあります。</p><div id="songErrorStatus" class="sub" role="status"></div><div id="songErrorList" style="display:grid;gap:8px;max-height:48vh;overflow:auto"></div><div class="btnrow"><button id="errorPrev" class="btn ghost" disabled>前へ</button><button id="errorNext" class="btn ghost" disabled>次へ</button></div><div class="btnrow"><button id="errorBack" class="btn ghost">管理メニューへ</button><button id="errorReload" class="btn primary">再取得</button></div></div></div>
 <div id="songHistory" class="overlay"><div class="sheet">
   <h3>曲の操作履歴</h3><p class="sub">機能導入後の登録・編集・公開変更・削除を表示します。日時は日本時間です。</p>
@@ -214,7 +228,12 @@ const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&
 const norm=s=>String(s||'').normalize('NFKC').toLowerCase().replace(/\s+/g,'');
 function toast(t){$('#toast').textContent=t;$('#toast').classList.add('show');clearTimeout(window._t);window._t=setTimeout(()=>$('#toast').classList.remove('show'),1800)}
 function open(id){$('#'+id).classList.add('show')}
-function close(id){if(id==='edit'&&songSaving)return;$('#'+id).classList.remove('show')}
+function close(id){
+ if(id==='edit'&&songSaving)return;
+ $('#'+id).classList.remove('show');
+ if(id==='allSongs')clearAllSongs();
+ if(id==='edit'&&editFromAll){editFromAll=false;if(token){open('allSongs');loadAllSongs(false);}else{adminUI();open('admin');}}
+}
 
 const MEDIA_SLOTS=['profile','logo','header','background'];
 function normalizeMedia(m){return {profile:m?.profile||null,logo:m?.logo||null,header:m?.header||null,background:m?.background||null}}
@@ -608,7 +627,7 @@ async function call(p,timeout=15000){
   let h={'Content-Type':'application/json'};if(token)h['x-admin-token']=token;
   let r,d;
   try{r=await fetch(ADMIN,{method:'POST',headers:h,body:JSON.stringify(p),signal:AbortSignal.timeout(timeout)});}catch{throw diagnosticError('network','通信に失敗しました。')}
-  if(r.status===401&&p.action!=='login'){token='';sessionStorage.removeItem(TOKKEY);localStorage.removeItem(TOKKEY);adminUI()}
+  if(r.status===401&&p.action!=='login'){token='';sessionStorage.removeItem(TOKKEY);localStorage.removeItem(TOKKEY);clearAllSongs();$('#allSongs').classList.remove('show');adminUI()}
   try{d=await r.json();}catch{throw Object.assign(diagnosticError(r.status===401?'authentication':'response','応答を確認できませんでした。'),{status:r.status});}
   if(!r.ok)throw Object.assign(diagnosticError(r.status===401?'authentication':d.trace_id?'server':'response',p.trace_id?'操作結果を確認できませんでした。':String(d.error||'処理に失敗しました')),{status:r.status});
   return d
@@ -707,12 +726,12 @@ $('#sendRequestBtn').onclick=async()=>{
 };
 $('#copyBtn').onclick=async()=>{await navigator.clipboard.writeText($('#copyText').textContent).catch(()=>{});close('request');toast('コピーしました')};
 $$('[data-close]').forEach(b=>b.onclick=()=>close(b.dataset.close));
-$$('.overlay').forEach(o=>o.onclick=e=>{if(e.target===o&&o.id!=='theme'&&o.id!=='artistPopup'&&!(o.id==='edit'&&songSaving))o.classList.remove('show')});
+$$('.overlay').forEach(o=>o.onclick=e=>{if(e.target===o&&o.id!=='theme'&&o.id!=='artistPopup'&&!(o.id==='edit'&&songSaving))close(o.id)});
 $$('[data-nav]').forEach(b=>b.onclick=()=>{state.f=b.dataset.nav;inlineArtist='';$$('.nav button').forEach(x=>x.classList.remove('active'));b.classList.add('active');render();scrollTo(0,0)});
 $('#navSearch').onclick=()=>{$('#search').focus();scrollTo(0,0)};$('#secret').onclick=()=>{adminUI();open('admin');if(token)checkRequestAccepting()};
 
 $('#loginBtn').onclick=async()=>{try{let d=await call({action:'login',room:SLUG,password:$('#pw').value});token=d.token;sessionStorage.setItem(TOKKEY,token);localStorage.setItem(TOKKEY,token);$('#pw').value='';adminUI();toast('ログインしました')}catch(e){toast(e.message)}};
-$('#logoutBtn').onclick=async()=>{try{await call({action:'logout'})}catch{}token='';sessionStorage.removeItem(TOKKEY);localStorage.removeItem(TOKKEY);adminUI();close('admin')};
+$('#logoutBtn').onclick=async()=>{try{await call({action:'logout'})}catch{}token='';sessionStorage.removeItem(TOKKEY);localStorage.removeItem(TOKKEY);clearAllSongs();adminUI();close('admin')};
 $('#adminAcceptBtn').onclick=async()=>{
   const b=$('#adminAcceptBtn'),next=room?.request_accepting===false;
   b.disabled=true;
@@ -732,6 +751,79 @@ async function openStandaloneBoard(){
 }
 $('#addBtn').onclick=()=>{close('admin');edit(null)};$('#fab').onclick=()=>edit(null);$('#changePw').onclick=()=>{close('admin');open('pwchange')};$('#designBtn').onclick=openThemeEditor;$('#headerTextBtn').onclick=openHeaderTextEditor;$('#requestBoardBtn').onclick=()=>openStandaloneBoard().catch(e=>toast(e.message));
 
+let allRows=[],allFilter='all',allPage=0,allSeq=0,allReady=false,editFromAll=false;
+const ALL_PAGE_SIZE=25;
+function clearAllSongs(){
+ ++allSeq;allRows=[];allReady=false;$('#allSongList').replaceChildren();
+ for(const id of ['allCount','publicCount','privateCount'])$('#'+id).textContent='—';
+ $('#allSongPrev').disabled=$('#allSongNext').disabled=true;
+}
+function checkAdminRoom(d){
+ if(!room?.id||d.ok!==true||d.streamer_id!==room.id)throw diagnosticError('response','管理ルームの一致を確認できません');
+}
+async function getAdminSong(id){
+ const d=await call({action:'get_admin_song',id});checkAdminRoom(d);
+ if(d.song!==null&&(!d.song||d.song.id!==id||d.song.streamer_id!==room.id))throw diagnosticError('response','管理用の曲情報が一致しません');
+ return d.song;
+}
+function renderAllSongs(){
+ if(!allReady)return;
+ const q=norm($('#allSongSearch').value),sort=$('#allSongSort').value;
+ const publicCount=allRows.filter(s=>s.active===true).length;
+ $('#allCount').textContent=allRows.length;$('#publicCount').textContent=publicCount;$('#privateCount').textContent=allRows.length-publicCount;
+ $('[data-all-filter]').forEach(b=>{const yes=b.dataset.allFilter===allFilter;b.setAttribute('aria-pressed',String(yes));b.style.borderColor=yes?'var(--accent)':'';});
+ const rows=allRows.filter(s=>(allFilter==='all'||(allFilter==='public'?s.active===true:s.active===false))&&(!q||norm(s.title).includes(q)||norm(s.artist).includes(q)));
+ rows.sort((a,b)=>{let cmp=sort==='title'||sort==='artist'?String(a[sort]||'').localeCompare(String(b[sort]||''),'ja'):String(b[sort+'_at']||'').localeCompare(String(a[sort+'_at']||''));return cmp||String(a.id).localeCompare(String(b.id));});
+ allPage=Math.min(allPage,Math.max(0,Math.ceil(rows.length/ALL_PAGE_SIZE)-1));
+ const start=allPage*ALL_PAGE_SIZE,list=$('#allSongList');list.replaceChildren();
+ $('#allSongStatus').textContent=rows.length?rows.length+'曲中 '+(start+1)+'〜'+Math.min(start+ALL_PAGE_SIZE,rows.length)+'曲':'該当する曲はありません';
+ const date=v=>v?new Date(v).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'}):'—';
+ for(const s of rows.slice(start,start+ALL_PAGE_SIZE)){
+  const card=document.createElement('div');card.className='box';card.style.cssText='display:flex;gap:10px;align-items:center';
+  const info=document.createElement('div');info.style.cssText='flex:1;min-width:0;overflow-wrap:anywhere';
+  const title=document.createElement('strong');title.textContent=s.title;info.append(title);
+  const artist=document.createElement('div');artist.className='sub';artist.textContent=s.artist+' ｜ '+(s.active?'公開':'非公開');info.append(artist);
+  const dates=document.createElement('div');dates.className='sub';dates.style.whiteSpace='pre-line';dates.textContent='登録 '+date(s.created_at)+'\n更新 '+date(s.updated_at);info.append(dates);
+  const b=document.createElement('button');b.className='btn ghost';b.textContent='編集';b.onclick=()=>openAllSongEdit(s.id,b);
+  card.append(info,b);list.append(card);
+ }
+ $('#allSongPrev').disabled=allPage===0;$('#allSongNext').disabled=start+ALL_PAGE_SIZE>=rows.length;list.scrollTop=0;
+}
+async function loadAllSongs(reset=true){
+ clearAllSongs();const seq=allSeq,status=$('#allSongStatus');
+ if(reset){allFilter='all';allPage=0;$('#allSongSearch').value='';}
+ status.textContent='登録曲を取得中…';$('#allSongAdd').disabled=true;
+ try{
+  const rows=[],ids=new Set();let after=null;
+  do{
+   const d=await call({action:'list_admin_songs',after});if(seq!==allSeq)return;checkAdminRoom(d);
+   if(!Array.isArray(d.songs)||d.songs.length>200)throw Error('取得結果が不正です');
+   for(const s of d.songs){if(s.streamer_id!==room.id||!s.id||ids.has(s.id))throw Error('曲のルーム・IDを確認できません');ids.add(s.id);rows.push(s);}
+   if(d.next&&(!d.songs.length||d.next!==d.songs[d.songs.length-1].id||d.next===after))throw Error('ページ情報が不正です');
+   after=d.next||null;
+   if(rows.length>10000||(rows.length===10000&&after))throw Error('1万曲を超えるため管理一覧の取得を中断しました');
+   status.textContent=rows.length+'曲を取得中…';
+  }while(after);
+  if(seq!==allSeq)return;allRows=rows;allReady=true;renderAllSongs();
+ }catch(e){if(seq===allSeq)status.textContent='全曲を取得できませんでした。'+String(e.message||'再取得してください');}
+ finally{if(seq===allSeq)$('#allSongAdd').disabled=!allReady;}
+}
+async function openAllSongEdit(id,button){
+ if(!token||songSaving||!allReady)return;button.disabled=true;
+ const seq=allSeq;
+ try{const s=await getAdminSong(id);if(seq!==allSeq)return;if(!s){toast('曲が見つかりません。再取得します');loadAllSongs(false);return;}close('allSongs');editFromAll=true;edit(s);}
+ catch(e){if(seq===allSeq)toast('曲を取得できませんでした');}
+ finally{button.disabled=false;}
+}
+$('#allSongsBtn').onclick=()=>{if(!token)return;close('admin');open('allSongs');loadAllSongs()};
+$('#allSongBack').onclick=()=>{close('allSongs');adminUI();open('admin')};
+$('#allSongReload').onclick=()=>loadAllSongs(false);
+$('#allSongAdd').onclick=()=>{if(!token||songSaving||!allReady)return;close('allSongs');editFromAll=true;edit(null)};
+$('#allSongCounts').onclick=e=>{const b=e.target.closest('[data-all-filter]');if(!b)return;allFilter=b.dataset.allFilter;allPage=0;renderAllSongs()};
+$('#allSongSearch').oninput=()=>{allPage=0;renderAllSongs()};
+$('#allSongSort').onchange=()=>{allPage=0;renderAllSongs()};
+$('#allSongPrev').onclick=()=>{allPage=Math.max(0,allPage-1);renderAllSongs()};
+$('#allSongNext').onclick=()=>{allPage++;renderAllSongs()};
 let errorOffset=0,errorRequest=0;
 async function loadSongErrors(offset=0){
  const seq=++errorRequest,prev=$('#errorPrev'),next=$('#errorNext'),list=$('#songErrorList'),status=$('#songErrorStatus');
@@ -838,6 +930,7 @@ $('#saveBtn').onclick=async()=>{
     if(Object.keys(s).some(k=>saved[k]!==s[k]))throw diagnosticError('response','保存した内容が入力内容と一致しません');
     showSaveStatus('保存済み。公開リストを確認中…');
     if(!await load())throw diagnosticError('refresh','公開リストの再取得に失敗しました');
+    const persisted=await getAdminSong(saved.id);if(!persisted||Object.keys(s).some(k=>persisted[k]!==s[k]))throw diagnosticError('visibility','管理用歌リストと保存内容が一致しません');
     const found=songs.find(x=>x.id===saved.id);
     if(s.active?(!found||Object.keys(s).some(k=>found[k]!==s[k])):!!found)throw diagnosticError('visibility','公開リストと保存内容が一致しません');
     verified=true;
@@ -857,7 +950,7 @@ $('#deleteBtn').onclick=async()=>{
   songSaving=true;$('#deleteBtn').disabled=true;$('#saveBtn').disabled=true;showSaveStatus('削除中…');const trace=newTrace();
   try{
     const d=await call({action:'delete',id,trace_id:trace});if(d.ok!==true)throw diagnosticError('response','削除結果を確認できませんでした');
-    if(!await load())throw diagnosticError('refresh','公開リストの再取得に失敗しました');if(songs.some(s=>s.id===id))throw diagnosticError('visibility','公開リストからの削除を確認できませんでした');
+    if(!await load())throw diagnosticError('refresh','公開リストの再取得に失敗しました');if(songs.some(s=>s.id===id)||await getAdminSong(id)!==null)throw diagnosticError('visibility','管理・公開リストからの削除を確認できませんでした');
     songSaving=false;close('edit');toast('削除と公開リスト反映を確認しました');
   }catch(e){const logged=await reportSongError(trace,'delete',e);showSaveStatus('削除結果・反映未確認\n'+(ERROR_LABEL[e.stage]||'サーバー処理エラー')+'\nエラーID：'+trace+'\n'+(logged?'診断記録を保存しました。':'診断記録の保存は未確認です。')+'\n画面を閉じて再読み込みしてください。')}
   finally{songSaving=false}
