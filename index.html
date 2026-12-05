@@ -217,29 +217,8 @@ body.has-room-bg{background-image:linear-gradient(rgba(5,5,9,.70),rgba(5,5,9,.78
 <script src="development-backend.js"></script>
 <script>
 // RELEASE GATE: this development branch never connects to the production song database.
-const DEV_CONFIG=window.SONG_LIST_TEST_BACKEND;
-const PROD_HOST='esfgrykcvdctnvdqipbj.supabase.co';
-const otherLiveHost='gsyddnwcpjzflnvtjmgy.supabase.co';
-function validateTestBackend(config){
-  try{
-    const u=new window.URL(config?.url||'');
-    const local=['localhost','127.0.0.1','[::1]'].includes(u.hostname);
-    return typeof config?.publishableKey==='string'&&(config.publishableKey.startsWith('sb_publishable_')||config.publishableKey.startsWith('eyJ'))&&
-      (local?(u.protocol==='http:'||u.protocol==='https:'):u.protocol==='https:')&&
-      ![PROD_HOST,otherLiveHost].includes(u.hostname)&&
-      !u.username&&!u.password&&!u.search&&!u.hash&&u.pathname==='/'&&
-      (local||u.hostname.endsWith('.supabase.co'));
-  }catch{return false;}
-}
-if(!validateTestBackend(DEV_CONFIG)){
-  document.body.replaceChildren();
-  const notice=document.createElement('main');
-  notice.style.cssText='max-width:560px;margin:12vh auto;padding:24px;color:#eee;font:16px/1.7 sans-serif';
-  notice.textContent='開発環境：分離テスト用の接続設定が未登録です。本番データ保護のため、この画面からの通信・編集を停止しています。';
-  document.body.append(notice);
-  throw Error('ISOLATED_TEST_BACKEND_REQUIRED');
-}
-const URL=new window.URL(DEV_CONFIG.url).origin,KEY=DEV_CONFIG.publishableKey,ADMIN=URL+'/functions/v1/song-request-admin',MEDIA=URL+'/functions/v1/song-request-media';
+const DEV_CONFIG=window.songListTestBackend();
+const URL=DEV_CONFIG.url,KEY=DEV_CONFIG.publishableKey,ADMIN=URL+'/functions/v1/song-request-admin',MEDIA=URL+'/functions/v1/song-request-media';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 function roomSlug(){const q=new URLSearchParams(location.search).get('room');return(q||'natsumi').trim().toLowerCase()}
 const SLUG=roomSlug(),TOKKEY='song_admin_'+SLUG,FAVKEY='song_fav_'+SLUG,REQNAMEKEY='song_requester_name_'+SLUG;
