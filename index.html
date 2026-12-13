@@ -113,6 +113,20 @@ body.has-room-bg{background-image:linear-gradient(rgba(5,5,9,.70),rgba(5,5,9,.78
 @media(max-width:390px){.media-grid{grid-template-columns:1fr}.room-logo{max-width:72px}}
 
 @media(max-width:390px){.card{grid-template-columns:54px minmax(0,1fr)}.cover{width:54px;height:54px}.acts{grid-column:2}.admin .acts{grid-template-columns:36px 36px 1fr}}
+.songline .tag.note-trigger{display:inline-flex;align-items:center;gap:4px;padding:4px 9px;min-height:28px;font-size:11px;line-height:1.3;cursor:pointer;background:#332638;color:#ffdb9f;border-color:#916a43}
+.note-trigger:hover,.note-trigger:focus-visible{background:#513a41;outline:2px solid #ffda9a;outline-offset:2px}
+@media(pointer:coarse){.songline .tag.note-trigger{min-height:36px;padding-inline:12px}}
+#songNote{position:fixed;inset:0;margin:auto;width:min(390px,calc(100vw - 36px));max-width:none;max-height:80vh;max-height:80dvh;overflow:auto;overscroll-behavior:contain;padding:20px 22px 22px;border:1px solid #66556d;border-radius:22px;background:var(--panel);color:var(--text);box-shadow:0 18px 75px #000a;text-align:left;overflow-wrap:anywhere}
+#songNote::backdrop{background:rgba(5,3,10,.65)}
+#songNote.note-preview{display:block;z-index:150;pointer-events:none;box-shadow:0 18px 75px #000a,0 0 0 100vmax #05030a66}
+#songNote .note-top{display:flex;align-items:center;justify-content:space-between;gap:8px;color:#ffda9a;font-size:13px;font-weight:700}
+#songNoteClose{padding:0 12px;min-height:40px;background:#ffffff10;color:inherit;border:1px solid #ffffff36;border-radius:12px;font-size:13px;cursor:pointer}
+#songNote:not(.note-preview) .note-tip,#songNote.note-preview #songNoteClose{display:none}
+#songNote .note-tip{color:#d3cbd9;font-size:12px;font-weight:400}
+#songNoteTitle{font-size:19px;line-height:1.45;margin:12px 0 0}
+#songNoteArtist{font-size:13px;color:#d3cbd9;margin-top:3px}
+#songNoteText{white-space:pre-wrap;font-size:16px;line-height:1.8;margin:16px 0 0;border-top:1px solid #ffffff26;padding-top:14px}
+html:has(#songNote[open]){overflow:hidden}
 </style>
 </head>
 <body>
@@ -185,6 +199,12 @@ body.has-room-bg{background-image:linear-gradient(rgba(5,5,9,.70),rgba(5,5,9,.78
 <div id="edit" class="overlay"><div class="sheet"><h3 id="editTitle">曲を追加</h3><input id="songId" type="hidden"><div class="field"><label>曲名 *</label><input id="fTitle" class="input"></div><div class="field"><label>アーティスト名 *</label><input id="fArtist" class="input"></div><div class="field"><label>50音</label><select id="fKana" class="select"><option>オリジナル</option><option>あ</option><option>い</option><option>う</option><option>え</option><option>お</option><option>か</option><option>き</option><option>く</option><option>け</option><option>こ</option><option>さ</option><option>し</option><option>す</option><option>せ</option><option>そ</option><option>た</option><option>ち</option><option>つ</option><option>て</option><option>と</option><option>な</option><option>に</option><option>ぬ</option><option>ね</option><option>の</option><option>は</option><option>ひ</option><option>ふ</option><option>へ</option><option>ほ</option><option>ま</option><option>み</option><option>む</option><option>め</option><option>も</option><option>や</option><option>ゆ</option><option>よ</option><option>ら</option><option>り</option><option>る</option><option>れ</option><option>ろ</option><option>わ</option><option>その他</option></select></div><div class="field"><label>注記</label><textarea id="fNote" class="textarea"></textarea></div><div class="checks"><label class="check"><input id="fOriginal" type="checkbox">オリジナル</label><label class="check"><input id="fLimited" type="checkbox">▲注記あり</label><label class="check"><input id="fRecommend" type="checkbox">おすすめ</label><label class="check"><input id="fPopular" type="checkbox">よく歌う</label><label class="check"><input id="fNew" type="checkbox">新曲</label><label class="check"><input id="fActive" type="checkbox" checked>公開</label></div><div class="btnrow"><button class="btn ghost" data-close="edit">キャンセル</button><button id="saveBtn" class="btn primary">保存</button></div><button id="deleteBtn" class="btn danger">この曲を削除</button></div></div>
 <div id="pwchange" class="overlay"><div class="sheet"><h3>管理PW変更</h3><div class="field"><label>新しいPW</label><input id="newPw" class="input" type="password"></div><div class="field"><label>もう一度入力</label><input id="newPw2" class="input" type="password"></div><div class="btnrow"><button class="btn ghost" data-close="pwchange">キャンセル</button><button id="savePw" class="btn primary">変更</button></div></div></div>
 
+<dialog id="songNote" aria-labelledby="songNoteTitle" aria-describedby="songNoteArtist songNoteText" lang="ja">
+  <div class="note-top"><span>▲ 曲の注記</span><span class="note-tip">クリックで固定</span><button id="songNoteClose" type="button" autofocus>閉じる</button></div>
+  <h2 id="songNoteTitle"></h2>
+  <div id="songNoteArtist"></div>
+  <p id="songNoteText"></p>
+</dialog>
 <script>
 const URL='https://esfgrykcvdctnvdqipbj.supabase.co',KEY='sb_publishable_Rwb3qaRXdWZoo05LrbFaDg_29tMI7uI',ADMIN=URL+'/functions/v1/song-request-admin',MEDIA=URL+'/functions/v1/song-request-media';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
@@ -500,12 +520,15 @@ function songTags(s){
     (s.recommend?'<span class="tag p">おすすめ</span>':'')+
     (s.popular?'<span class="tag">よく歌う</span>':'')+
     (s.is_new?'<span class="tag p">NEW</span>':'')+
-    (s.limited?'<span class="tag w">▲注記あり</span>':'');
+    (s.limited?(String(s.note??'').trim()
+      ?'<button type="button" class="tag w note-trigger" data-note="'+esc(s.id)+'" aria-haspopup="dialog" aria-controls="songNote" aria-label="'+esc(s.title)+'の注記を表示">▲注記あり</button>'
+      :'<span class="tag w">▲注記あり</span>'):'');
 }
 function songLine(s){
   return '<div class="songline"><div><div class="songline-title">'+esc(s.title)+'</div><div class="songline-sub">'+songTags(s)+'</div></div><div class="songline-acts"><button class="fav '+(fav.has(s.id)?'on':'')+'" data-fav="'+s.id+'" aria-label="お気に入り">♥</button><button class="edit" data-edit="'+s.id+'" aria-label="編集">✎</button><button class="req" data-req="'+s.id+'">リクエスト</button></div></div>';
 }
 function render(){
+  hideNotePreview();
   const originalOnly=state.f==='original';
   $('#artistMode').style.display=originalOnly?'none':'';
   $('#kana').style.display=originalOnly?'none':'';
@@ -561,6 +584,7 @@ function openArtistPopup(artist){
   open('artistPopup');
 }
 function renderArtistPopup(){
+  hideNotePreview();
   if(!popupArtist)return;
   const base=popupBaseSongs();
   const modeSongs=popupNameMode==='en'?base.filter(s=>isEnglishSongTitle(s.title)):base.filter(s=>!isEnglishSongTitle(s.title));
@@ -616,6 +640,49 @@ async function checkRequestAccepting(){
     if(a?.[0])setRequestAcceptingUI(a[0].request_accepting!==false);
   }catch{}
 }
+// The hover preview leaves the pointer over its trigger even if it covers that trigger.
+const noteDialog=$('#songNote');
+let noteTrigger=null;
+function hideNotePreview(){
+  if(!noteDialog.open){
+    noteDialog.classList.remove('note-preview');
+    noteTrigger=null;
+  }
+}
+function showSongNote(button,preview){
+  const song=songs.find(s=>String(s.id)===button.dataset.note);
+  if(!song?.limited||!String(song.note??'').trim()||noteDialog.open)return;
+  noteTrigger=button;
+  $('#songNoteTitle').textContent=song.title;
+  $('#songNoteArtist').textContent=song.artist;
+  $('#songNoteText').textContent=song.note;
+  noteDialog.classList.toggle('note-preview',preview);
+  if(!preview)noteDialog.showModal();
+  noteDialog.scrollTop=0;
+}
+for(const list of [$('#list'),$('#artistPopupList')]){
+  list.addEventListener('pointerover',e=>{
+    const button=e.target.closest('[data-note]');
+    if(button&&e.pointerType==='mouse'&&!e.buttons)showSongNote(button,true);
+  });
+  list.addEventListener('pointerout',e=>{
+    if(noteTrigger&&noteTrigger.contains(e.target)&&!noteTrigger.contains(e.relatedTarget))hideNotePreview();
+  });
+  list.addEventListener('click',e=>{
+    const button=e.target.closest('[data-note]');
+    if(button)showSongNote(button,false);
+  });
+}
+$('#songNoteClose').onclick=()=>noteDialog.close();
+noteDialog.addEventListener('click',e=>{
+  if(e.target!==noteDialog)return;
+  const r=noteDialog.getBoundingClientRect();
+  if(e.clientX<r.left||e.clientX>r.right||e.clientY<r.top||e.clientY>r.bottom)noteDialog.close();
+});
+noteDialog.addEventListener('close',()=>{noteTrigger=null});
+document.addEventListener('keydown',e=>{if(e.key==='Escape')hideNotePreview()});
+window.addEventListener('blur',hideNotePreview);
+document.addEventListener('scroll',e=>{if(e.target!==noteDialog)hideNotePreview()},true);
 function handleSongAction(e){
   let b=e.target.closest('[data-fav]');
   if(b){let id=b.dataset.fav;fav.has(id)?fav.delete(id):fav.add(id);localStorage.setItem(FAVKEY,JSON.stringify([...fav]));render();if(popupArtist)renderArtistPopup();return true}
