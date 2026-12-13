@@ -25,6 +25,7 @@ button,input{font:inherit}.wrap{width:min(100%,760px);margin:auto;padding:18px 1
 .history-status{margin-left:auto}
 .empty{padding:44px 14px;text-align:center;border:1px dashed var(--line);border-radius:16px;color:var(--muted);font-size:12px}.loginbox{margin:80px auto 0;max-width:430px;padding:18px;border:1px solid var(--line);border-radius:18px;background:#101827}.loginbox h2{margin:0 0 5px}.sub{font-size:11px;color:var(--muted);line-height:1.6}.input{width:100%;height:46px;margin-top:10px;padding:0 12px;border:1px solid var(--line);border-radius:12px;background:#0b1220;color:white;outline:none}.loginbox .btn{width:100%;margin-top:10px}.toast{position:fixed;z-index:10;left:50%;bottom:20px;transform:translate(-50%,12px);opacity:0;pointer-events:none;width:min(calc(100% - 30px),520px);padding:11px 13px;border-radius:13px;background:#182236;border:1px solid var(--line);color:#fff;font-size:11px;transition:.2s}.toast.show{opacity:1;transform:translate(-50%,0)}
 @media(max-width:520px){.wrap{padding-left:10px;padding-right:10px}.top{margin-left:-10px;margin-right:-10px}.actions{grid-template-columns:1fr 1fr}.actions button:last-child{grid-column:1/-1}.title{font-size:21px}}
+.accept-toggle:disabled,.card button:disabled{opacity:.55;cursor:not-allowed}
 </style>
 </head>
 <body>
@@ -45,7 +46,8 @@ button,input{font:inherit}.wrap{width:min(100%,760px);margin:auto;padding:18px 1
         <span class="pill"><span id="connDot" class="dot"></span><span id="connText">接続確認中</span></span>
         <span class="pill">自動更新 約2秒</span>
       </div>
-      <button id="acceptBtn" class="accept-toggle">🟢 リクエスト受付中</button>
+      <button id="acceptBtn" class="accept-toggle" disabled>受付状態を確認中</button>
+      <p id="queueNotice" role="status" hidden>更新の競合を確認できないため、リクエストの変更と履歴の削除を停止しています。画面を再読み込みしてください。</p>
       <div class="controls">
         <button id="notifyBtn" class="btn primary">🔔 通知をON</button>
         <button id="refreshBtn" class="btn ghost">↻ 今すぐ更新</button>
@@ -58,12 +60,13 @@ button,input{font:inherit}.wrap{width:min(100%,760px);margin:auto;padding:18px 1
     </section>
 
     <section class="section">
-      <div class="sectionhead"><h2>対応履歴</h2><div class="history-tools"><div id="historyCount" class="count">0件</div><button id="clearHistoryBtn" class="clear-history" disabled>履歴を全削除</button></div></div>
+      <div class="sectionhead"><h2>対応履歴</h2><div class="history-tools"><div id="historyCount" class="count">0件</div><button id="clearHistoryBtn" class="clear-history" disabled>全削除は一時停止中</button></div></div>
       <div id="history" class="queue"></div>
     </section>
   </main>
 </div>
 <div id="toast" class="toast"></div>
+
 
 <script>
 const URL='https://esfgrykcvdctnvdqipbj.supabase.co';
@@ -75,7 +78,7 @@ function resolveRoomSlug(){
   const direct=new URLSearchParams(location.search).get('room');
   if(direct)return direct.trim().toLowerCase();
   try{
-    const ref=new URL(document.referrer);
+    const ref=new window.URL(document.referrer);
     const fromRef=ref.searchParams.get('room');
     if(fromRef)return fromRef.trim().toLowerCase();
   }catch{}
@@ -88,23 +91,38 @@ function resolveBoardKey(){
 const BOARDKEY=resolveBoardKey();
 const TOKKEY='song_admin_'+SLUG;
 let token=sessionStorage.getItem(TOKKEY)||localStorage.getItem(TOKKEY)||'';
-let requests=[],initialized=false,pollTimer=null,audioCtx=null,requestAccepting=true;
+let requests=[],initialized=false,pollTimer=null,audioCtx=null,requestAccepting=null,acceptVersion=0,acceptSaving=false;
 
+// A later completed poll supersedes any older responses still in flight.
+let issuedRead=0,settledRead=0,boardReady=false,accessEnded=false;
+function lockBoard(){
+  boardReady=false;requestAccepting=null;
+  $('#acceptBtn').disabled=true;
+  $('#acceptBtn').textContent='受付状態を確認できません';
+  $('#clearHistoryBtn').disabled=true;
+  document.querySelectorAll('[data-status],[data-delete-history]').forEach(b=>b.disabled=true);
+  $('#connDot').classList.remove('on');
+  $('#connText').textContent='更新失敗・操作停止中';
+}
 function toast(msg){
   const t=$('#toast');t.textContent=msg;t.classList.add('show');clearTimeout(t._tm);t._tm=setTimeout(()=>t.classList.remove('show'),2600)
 }
-async function call(payload){
+async function call(payload,readId=0){
+  const signal=readId?AbortSignal.timeout(10000):undefined;
+  const outdated=()=>readId&&(accessEnded||readId<=settledRead);
   if(BOARDKEY){
-    const map={list_requests:'list',update_request:'set_status',update_request_accepting:'set_accepting',delete_request_history:'delete_history',clear_request_history:'clear_history'};
+    const map={list_requests:'list',update_request:'set_status',update_request_accepting:'set_accepting',delete_request_history:'delete_history'};
     const body={...payload,action:map[payload.action]||payload.action,key:BOARDKEY};
-    const r=await fetch(BOARD,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+    const r=await fetch(BOARD,{method:'POST',signal,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
     const d=await r.json().catch(()=>({}));
+    if(outdated())return null;
     if(!r.ok){if(r.status===401)showLogin();throw Error(d.error||'処理に失敗しました')}
     return d;
   }
   const h={'Content-Type':'application/json'};if(token)h['x-admin-token']=token;
-  const r=await fetch(ADMIN,{method:'POST',headers:h,body:JSON.stringify(payload)});
+  const r=await fetch(ADMIN,{method:'POST',signal,headers:h,body:JSON.stringify(payload)});
   const d=await r.json().catch(()=>({}));
+  if(outdated())return null;
   if(!r.ok){if(r.status===401){token='';sessionStorage.removeItem(TOKKEY);localStorage.removeItem(TOKKEY);showLogin()}throw Error(d.error||'処理に失敗しました')}
   return d
 }
@@ -116,6 +134,7 @@ async function loadRoom(){
   }catch{$('#roomName').textContent=SLUG}
 }
 function showLogin(){
+  accessEnded=true;lockBoard();
   $('#loginView').hidden=false;$('#board').hidden=true;
   $('#backToSongs').href='./?room='+encodeURIComponent(SLUG);
   const p=$('#loginView .sub');
@@ -151,7 +170,6 @@ function render(){
   const history=requests.filter(r=>r.status==='done'||r.status==='skipped').sort((a,b)=>new Date(b.updated_at)-new Date(a.updated_at)).slice(0,40);
   $('#pendingCount').textContent=pending.length+'件';
   $('#historyCount').textContent=history.length+'件';
-  $('#clearHistoryBtn').disabled=history.length===0;
   $('#pending').innerHTML=pending.length?pending.map(card).join(''):'<div class="empty">現在、受付中のリクエストはありません。</div>';
   $('#history').innerHTML=history.length?history.map(card).join(''):'<div class="empty">対応履歴はまだありません。</div>';
 }
@@ -173,9 +191,14 @@ function notifyNew(r){
   toast('🎤 新着：'+r.song_title)
 }
 async function refresh(){
+  if(accessEnded)return;
+  const version=acceptVersion,readId=++issuedRead;
   if(!token&&!BOARDKEY)return showLogin();
   try{
-    const d=await call({action:'list_requests',limit:120});
+    const d=await call({action:'list_requests',limit:120},readId);
+    if(accessEnded||readId<=settledRead)return;
+    const accepting=d?.room?.request_accepting??d?.request_accepting;
+    if(d?.ok!==true||typeof accepting!=='boolean'||!Array.isArray(d.requests))throw Error('受付状態を取得できませんでした。');
     if(d.room?.display_name){
       $('#roomName').textContent=d.room.display_name;
       document.title=d.room.display_name+' | リクエスト受付';
@@ -185,35 +208,60 @@ async function refresh(){
       const known=new Set(requests.map(r=>r.id));
       next.filter(r=>r.status==='new'&&!known.has(r.id)).reverse().forEach(notifyNew);
     }
-    requests=next;requestAccepting=(d.room?.request_accepting??d.request_accepting)!==false;initialized=true;renderAccepting();render();
+    requests=next;initialized=true;
+    if(!acceptSaving && version===acceptVersion){
+      requestAccepting=accepting;renderAccepting();$('#acceptBtn').disabled=false;
+    }
+    render();
+    settledRead=readId;boardReady=true;
+    queueProtected=d.queue_preconditions===true&&next.every(r=>
+      ['new','next','done','skipped'].includes(r.status)&&typeof r.updated_at==='string'&&Number.isFinite(Date.parse(r.updated_at)));
+    $('#queueNotice').hidden=queueProtected;
+    syncRowControls();
     $('#connDot').classList.add('on');$('#connText').textContent='接続中';
   }catch(e){
-    $('#connDot').classList.remove('on');$('#connText').textContent='接続エラー';
+    if(accessEnded||readId<=settledRead)return;
+    settledRead=readId;
+    lockBoard();
     if(token)toast(e.message)
   }
 }
-async function updateStatus(id,status){
-  try{
-    await call({action:'update_request',id,status});await refresh()
-  }catch(e){toast(e.message)}
+const pendingRows=new Set();
+let queueProtected=false;
+function syncRowControls(){
+  const blocked=!queueProtected||!boardReady;
+  document.querySelectorAll('[data-status],[data-delete-history]').forEach(button=>{
+    button.disabled=blocked||pendingRows.has(button.dataset.id||button.dataset.deleteHistory);
+  });
 }
-async function deleteHistoryOne(id,song){
-  if(!confirm('「'+song+'」の対応履歴を削除しますか？'))return;
+async function changeRow(id,payload,song){
+  if(!boardReady||!queueProtected||pendingRows.has(id))return;
+  const row=requests.find(r=>r.id===id);
+  if(!row)return;
+  const deleting=payload.action==='delete_request_history';
+  if(deleting&&!confirm('「'+song+'」の対応履歴を削除しますか？'))return;
+  pendingRows.add(id);syncRowControls();
   try{
-    await call({action:'delete_request_history',id});
+    const result=await call({...payload,id,expected_status:row.status,expected_updated_at:row.updated_at});
+    if(result?.ok!==true||(deleting?result.deleted!==1:
+        result.request?.id!==id||result.request.status!==payload.status)){
+      throw Error('処理結果を確認できません。最新の一覧を確認してください。');
+    }
     await refresh();
-    toast('対応履歴を削除しました');
-  }catch(e){toast(e.message)}
+    if(deleting)toast('対応履歴を削除しました');
+  }catch(e){
+    // Re-read only. Replaying a write would discard the other operator's change.
+    await refresh();
+    if(!accessEnded)toast(e.message);
+  }finally{
+    pendingRows.delete(id);syncRowControls();
+  }
 }
-async function clearHistory(){
-  const historyCount=requests.filter(r=>r.status==='done'||r.status==='skipped').length;
-  if(!historyCount)return;
-  if(!confirm('対応履歴 '+historyCount+'件をすべて削除しますか？\nこの操作は元に戻せません。'))return;
-  try{
-    const d=await call({action:'clear_request_history'});
-    await refresh();
-    toast((d.deleted||0)+'件の対応履歴を削除しました');
-  }catch(e){toast(e.message)}
+function updateStatus(id,status){
+  return changeRow(id,{action:'update_request',status});
+}
+function deleteHistoryOne(id,song){
+  return changeRow(id,{action:'delete_request_history'},song);
 }
 document.addEventListener('click',e=>{
   const del=e.target.closest('[data-delete-history]');
@@ -221,16 +269,19 @@ document.addEventListener('click',e=>{
   const b=e.target.closest('[data-status]');if(b)updateStatus(b.dataset.id,b.dataset.status)
 });
 $('#acceptBtn').onclick=async()=>{
+  if(!boardReady||requestAccepting===null||acceptSaving||$('#acceptBtn').disabled)return;
+  acceptSaving=true;acceptVersion++;
   const next=!requestAccepting;
   const b=$('#acceptBtn');b.disabled=true;
   try{
     const d=await call({action:'update_request_accepting',enabled:next});
-    requestAccepting=d.request_accepting!==false;renderAccepting();
+    if(d?.ok!==true||d.accepting_confirmed!==true||d.request_accepting!==next)throw Error('受付状態を確認できませんでした。再操作の前に画面を更新してください。');
+    if(!boardReady)return;
+    requestAccepting=next;renderAccepting();
     toast(requestAccepting?'🟢 リクエスト受付を開始しました':'🔴 リクエスト受付を停止しました');
   }catch(e){toast(e.message)}
-  finally{b.disabled=false}
+  finally{acceptVersion++;acceptSaving=false;b.disabled=!boardReady||requestAccepting===null}
 };
-$('#clearHistoryBtn').onclick=clearHistory;
 $('#refreshBtn').onclick=refresh;
 $('#notifyBtn').onclick=async()=>{
   try{
@@ -249,7 +300,7 @@ function startPolling(){
 (async()=>{
   await loadRoom();
   if(BOARDKEY||token){
-    showBoard();await refresh();if(BOARDKEY||token)startPolling()
+    showBoard();await refresh();if(!accessEnded&&(BOARDKEY||token))startPolling()
   }else showLogin()
 })();
 </script>
